@@ -136,6 +136,32 @@ For live-reload development, run Postgres and Redis with compose, then `npm run 
 
 ---
 
+### Run it on Kubernetes locally (minikube)
+
+Tests the real Helm chart (probes, Ingress, NetworkPolicies enforced by Calico, non-root pods) before going to EKS.
+Prerequisites: Docker Desktop running, `brew install minikube kubectl helm`, and a filled-in `.env`.
+
+```bash
+make mk-up                          # minikube (profile "showtime") + ingress + metrics-server, builds images, helm install
+MONITORING=1 make mk-up             # same, plus kube-prometheus-stack with the ServiceMonitor, alerts and dashboard
+
+# Access via the ingress:
+echo "127.0.0.1 showtime.local" | sudo tee -a /etc/hosts   # once
+minikube -p showtime tunnel                                # keep running in another terminal
+open http://showtime.local
+make mk-test                        # smoke test: web, register (Postgres), catalog (TMDB + Redis)
+
+# Or without the ingress:
+make mk-open                        # http://localhost:8082
+
+make mk-deploy                      # after code changes: rebuild images + rolling restart
+make mk-status | mk-down | mk-destroy
+```
+
+Local overrides live in `helm/showtime/values-minikube.yaml` (local images with `pullPolicy: Never`, 1 replica, no HPA/PDB, host `showtime.local`). Kyverno is not installed locally because it would reject the unsigned dev images.
+
+---
+
 ## 5. Deploy to AWS
 
 ### 5.1 Infrastructure (Terraform)

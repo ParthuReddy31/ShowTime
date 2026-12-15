@@ -46,7 +46,7 @@ spec:
             - name: PORT
               value: {{ $b.port | quote }}
             - name: CORS_ORIGINS
-              value: {{ printf "https://%s" .Values.ingress.host | quote }}
+              value: {{ printf "%s://%s" (ternary "https" "http" .Values.ingress.tls.enabled) .Values.ingress.host | quote }}
             {{- range $k, $v := $b.env }}
             - name: {{ $k }}
               value: {{ $v | quote }}

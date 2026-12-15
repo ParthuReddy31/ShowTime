@@ -1,4 +1,4 @@
-.PHONY: help up down logs monitoring test lint scan helm-lint k8s-secret loadtest tf-plan
+.PHONY: help up down logs monitoring test lint scan helm-lint k8s-secret loadtest tf-plan mk-up mk-deploy mk-status mk-open mk-test mk-down mk-destroy
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -41,6 +41,27 @@ k8s-secret: ## Create the app secret in the cluster (reads TMDB_API_KEY, JWT_SEC
 
 loadtest: ## k6 load test against the local stack
 	docker run --rm -i --network host -e BASE_URL=http://localhost:8080 grafana/k6:0.57.0 run - < loadtest/k6-smoke.js
+
+mk-up: ## Start minikube, build images and deploy the Helm chart (MONITORING=1 adds Prometheus/Grafana)
+	./scripts/minikube.sh up
+
+mk-deploy: ## Rebuild images and redeploy to the running minikube cluster
+	./scripts/minikube.sh deploy
+
+mk-status: ## Show ShowTime pods, services, ingress and network policies on minikube
+	./scripts/minikube.sh status
+
+mk-open: ## Port-forward the web UI to http://localhost:8082
+	./scripts/minikube.sh open
+
+mk-test: ## Smoke-test the minikube deployment through the ingress
+	./scripts/minikube.sh test
+
+mk-down: ## Uninstall ShowTime from minikube (cluster keeps running)
+	./scripts/minikube.sh down
+
+mk-destroy: ## Delete the minikube cluster
+	./scripts/minikube.sh destroy
 
 tf-plan: ## Terraform plan for the AWS infrastructure
 	cd terraform && terraform init && terraform plan

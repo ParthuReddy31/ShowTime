@@ -1,0 +1,54 @@
+# Local minikube overrides: images are built inside minikube's Docker daemon, so nothing is pulled.
+# Used by scripts/minikube.sh together with values.yaml.
+global:
+  imageRegistry: localdev
+
+backend:
+  image:
+    tag: dev
+    pullPolicy: Never
+  replicas: 1
+  autoscaling:
+    enabled: false
+
+frontend:
+  image:
+    tag: dev
+    pullPolicy: Never
+  replicas: 1
+  autoscaling:
+    enabled: false
+
+# Created by scripts/minikube.sh from .env, so secret values never land in Helm release history.
+secrets:
+  existingSecret: showtime-secrets
+  create: false
+
+ingress:
+  enabled: true
+  className: nginx
+  host: showtime.local
+  tls:
+    enabled: false
+
+podDisruptionBudget:
+  enabled: false
+
+# The minikube ingress addon runs in the ingress-nginx namespace, so the chart's policies work unchanged
+# (they are only enforced because the cluster is started with Calico).
+networkPolicy:
+  enabled: true
+
+# Needs the Prometheus Operator CRDs; enable with MONITORING=1 ./scripts/minikube.sh up
+monitoring:
+  serviceMonitor:
+    enabled: false
+  prometheusRule:
+    enabled: false
+
+postgresql:
+  enabled: true
+  storage: 1Gi
+
+redis:
+  enabled: true
