@@ -1,0 +1,19 @@
+# Restricts what the ShowTime app may deploy and where.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: showtime
+  namespace: argocd
+spec:
+  description: ShowTime OTT platform
+  sourceRepos:
+    - https://github.com/YOUR_GITHUB_USER/showtime.git
+  destinations:
+    - namespace: showtime
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: ResourceQuota

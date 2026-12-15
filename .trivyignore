@@ -1,0 +1,2 @@
+# Accepted-risk CVE ids go here, each with a justification and expiry, e.g.:
+# CVE-2024-00000 exp:2026-12-31  # not reachable: affected API is never called

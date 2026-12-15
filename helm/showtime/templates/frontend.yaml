@@ -1,0 +1,71 @@
+{{- $fn := include "sv.fullname" . }}
+{{- $sel := dict "name" "web" "root" . }}
+{{- $f := .Values.frontend }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fn }}-web
+  labels: {{- include "sv.labels" . | nindent 4 }}
+    {{- include "sv.selector" $sel | nindent 4 }}
+spec:
+  {{- if not $f.autoscaling.enabled }}
+  replicas: {{ $f.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: {{- include "sv.selector" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "sv.labels" . | nindent 8 }}
+        {{- include "sv.selector" $sel | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "sv.podSecurity" . | nindent 8 }}
+        runAsUser: 101
+        runAsGroup: 101
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {{- include "sv.selector" $sel | nindent 14 }}
+      containers:
+        - name: web
+          image: {{ include "sv.image" (dict "root" . "image" $f.image) }}
+          imagePullPolicy: {{ $f.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $f.port }}
+          env:
+            - name: BACKEND_URL
+              value: {{ printf "http://%s-api:%v" $fn .Values.backend.port | quote }}
+          securityContext: {{- include "sv.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml $f.resources | nindent 12 }}
+          livenessProbe:
+            httpGet: { path: /nginx-health, port: http }
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /nginx-health, port: http }
+            periodSeconds: 5
+          volumeMounts:
+            # nginx needs these writable while the rest of the filesystem stays read-only.
+            - { name: tmp, mountPath: /tmp }
+            - { name: confd, mountPath: /etc/nginx/conf.d }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: confd, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fn }}-web
+  labels: {{- include "sv.labels" . | nindent 4 }}
+    {{- include "sv.selector" $sel | nindent 4 }}
+spec:
+  selector: {{- include "sv.selector" $sel | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

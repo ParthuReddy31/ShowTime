@@ -1,0 +1,79 @@
+# Admission-time guardrails: even if a bad manifest reaches Git, the cluster refuses it.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: showtime-disallow-latest-tag
+  annotations:
+    policies.kyverno.io/description: Images must use an immutable tag, never :latest.
+spec:
+  background: true
+  rules:
+    - name: require-pinned-tag
+      match:
+        any:
+          - resources: { kinds: [Pod], namespaces: [showtime] }
+      validate:
+        failureAction: Enforce
+        message: "Images must be pinned to a version tag, not ':latest' or untagged."
+        foreach:
+          - list: "request.object.spec.containers"
+            deny:
+              conditions:
+                any:
+                  - key: "{{ element.image }}"
+                    operator: Equals
+                    value: "*:latest"
+                  - key: "{{ contains(element.image, ':') }}"
+                    operator: Equals
+                    value: false
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: showtime-require-hardened-pods
+spec:
+  background: true
+  rules:
+    - name: non-root-readonly-limits
+      match:
+        any:
+          - resources: { kinds: [Pod], namespaces: [showtime] }
+      validate:
+        failureAction: Enforce
+        message: "Pods must run as non-root, with a read-only root filesystem, no privilege escalation, and memory limits."
+        pattern:
+          spec:
+            securityContext:
+              runAsNonRoot: true
+            containers:
+              - securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                resources:
+                  limits:
+                    memory: "?*"
+---
+# Only images signed by the CI pipeline's cosign key may run.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: showtime-verify-image-signatures
+spec:
+  webhookTimeoutSeconds: 30
+  rules:
+    - name: verify-cosign-signature
+      match:
+        any:
+          - resources: { kinds: [Pod], namespaces: [showtime] }
+      verifyImages:
+        - failureAction: Enforce
+          imageReferences:
+            - "docker.io/YOUR_DOCKERHUB_USER/showtime-*"
+          attestors:
+            - entries:
+                - keys:
+                    # Paste the contents of cosign.pub generated in the Jenkins setup step.
+                    publicKeys: |-
+                      -----BEGIN PUBLIC KEY-----
+                      REPLACE_WITH_COSIGN_PUBLIC_KEY
+                      -----END PUBLIC KEY-----

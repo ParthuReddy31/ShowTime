@@ -1,0 +1,34 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: showtime
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: showtime
+  source:
+    repoURL: https://github.com/YOUR_GITHUB_USER/showtime.git
+    targetRevision: main
+    path: helm/showtime
+    helm:
+      valueFiles: [values.yaml]
+      valuesObject:
+        global:
+          imageRegistry: docker.io/YOUR_DOCKERHUB_USER
+        secrets:
+          existingSecret: showtime-secrets   # create with: make k8s-secret
+        ingress:
+          host: showtime.example.com
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: showtime
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true     # reverts manual kubectl edits (drift correction)
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

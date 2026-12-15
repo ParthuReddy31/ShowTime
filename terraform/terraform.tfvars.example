@@ -1,0 +1,7 @@
+region                 = "us-east-1"
+environment            = "dev"
+cluster_name           = "showtime"
+node_capacity_type     = "SPOT"
+cluster_admin_cidrs    = ["203.0.113.10/32"] # your public IP
+enable_managed_data    = false
+grafana_admin_password = "change-me"

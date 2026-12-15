@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.env
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfvars
+!*.tfvars.example
+reports/
+.DS_Store

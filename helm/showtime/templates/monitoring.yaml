@@ -1,0 +1,40 @@
+{{- $fn := include "sv.fullname" . }}
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $fn }}-api
+  labels: {{- include "sv.labels" . | nindent 4 }}
+    {{- toYaml .Values.monitoring.serviceMonitor.labels | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "sv.selector" (dict "name" "api" "root" .) | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+{{- end }}
+{{- if .Values.monitoring.prometheusRule.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $fn }}-alerts
+  labels: {{- include "sv.labels" . | nindent 4 }}
+    {{- toYaml .Values.monitoring.serviceMonitor.labels | nindent 4 }}
+spec:
+{{ .Files.Get "files/alerts.yml" | indent 2 }}
+{{- end }}
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+---
+# Picked up automatically by the Grafana sidecar in kube-prometheus-stack.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fn }}-dashboard
+  labels: {{- include "sv.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+data:
+  showtime-api.json: |-
+{{ .Files.Get "files/showtime-api.json" | indent 4 }}
+{{- end }}

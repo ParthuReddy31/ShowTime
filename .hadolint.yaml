@@ -1,0 +1,3 @@
+failure-threshold: warning
+ignored:
+  - DL3018 # apk packages intentionally unpinned; the base image is what we pin and scan

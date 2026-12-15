@@ -1,0 +1,66 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $fn := include "sv.fullname" . }}
+{{- $np := .Values.networkPolicy }}
+# Default deny for every ShowTime pod; the policies below open only the required paths.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fn }}-default-deny
+  labels: {{- include "sv.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fn }}-web
+  labels: {{- include "sv.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "sv.selector" (dict "name" "web" "root" .) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $np.ingressControllerNamespace }} }
+      ports: [{ port: {{ .Values.frontend.port }} }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fn }}-api
+  labels: {{- include "sv.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "sv.selector" (dict "name" "api" "root" .) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $np.ingressControllerNamespace }} }
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $np.monitoringNamespace }} }
+        - podSelector:
+            matchLabels: {{- include "sv.selector" (dict "name" "web" "root" .) | nindent 14 }}
+      ports: [{ port: {{ .Values.backend.port }} }]
+{{- range $store, $port := dict "postgres" 5432 "redis" 6379 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fn }}-{{ $store }}
+  labels: {{- include "sv.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "sv.selector" (dict "name" $store "root" $) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "sv.selector" (dict "name" "api" "root" $) | nindent 14 }}
+      ports: [{ port: {{ $port }} }]
+{{- end }}
+{{- end }}
