@@ -1,0 +1,20 @@
+# Settings shared by run.yml and stop.yml. Override any of them with -e, e.g. -e web_port=9090
+project_root: "{{ playbook_dir | dirname }}"
+
+network: showtime-net
+pg_volume: showtime-manual-pgdata
+
+pg_container: showtime-postgres
+redis_container: showtime-redis
+api_container: showtime-api
+web_container: showtime-web
+
+api_image: showtime-api
+web_image: showtime-web
+image_tag: ansible
+
+api_port: 4000
+web_port: 8081
+
+# stop.yml only: also delete the database volume
+wipe: false

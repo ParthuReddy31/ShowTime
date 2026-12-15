@@ -1,0 +1,42 @@
+---
+# Stop ShowTime and remove its containers and network.
+#   ansible-playbook stop.yml                 # keep the database volume
+#   ansible-playbook stop.yml -e wipe=true    # also delete the database volume
+- name: Stop ShowTime
+  hosts: local
+  gather_facts: false
+
+  module_defaults:
+    group/community.docker.docker:
+      docker_host: "{{ docker_host }}"
+
+  tasks:
+    - name: Find the Docker socket
+      ansible.builtin.command: docker context inspect --format {% raw %}'{{.Endpoints.docker.Host}}'{% endraw %}
+      register: docker_ctx
+      changed_when: false
+
+    - name: Remember the Docker socket
+      ansible.builtin.set_fact:
+        docker_host: "{{ docker_ctx.stdout | trim }}"
+
+    - name: Remove the containers (frontend, backend, Redis, PostgreSQL)
+      community.docker.docker_container:
+        name: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ web_container }}"
+        - "{{ api_container }}"
+        - "{{ redis_container }}"
+        - "{{ pg_container }}"
+
+    - name: Remove the network
+      community.docker.docker_network:
+        name: "{{ network }}"
+        state: absent
+
+    - name: Delete the database volume (only with -e wipe=true)
+      community.docker.docker_volume:
+        name: "{{ pg_volume }}"
+        state: absent
+      when: wipe | bool

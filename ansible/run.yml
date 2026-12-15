@@ -1,0 +1,247 @@
+---
+# Run ShowTime on this machine's Docker, step by step (same steps as scripts/manual-run.sh).
+#
+#   cd ansible
+#   ansible-galaxy collection install -r requirements.yml   # once
+#   ansible-playbook run.yml                                # run every step
+#   ansible-playbook run.yml --step                         # ask before each step
+#   ansible-playbook stop.yml                               # stop (keep the database)
+#   ansible-playbook stop.yml -e wipe=true                  # stop and delete the database
+- name: Run ShowTime with Docker
+  hosts: local
+  gather_facts: false
+
+  module_defaults:
+    group/community.docker.docker:
+      docker_host: "{{ docker_host }}"
+
+  tasks:
+    - name: "Step 1: Check that Docker is installed and running, and find its socket"
+      ansible.builtin.command: docker context inspect --format {% raw %}'{{.Endpoints.docker.Host}}'{% endraw %}
+      register: docker_ctx
+      changed_when: false
+
+    - name: "Step 1: Remember the Docker socket"
+      ansible.builtin.set_fact:
+        docker_host: "{{ docker_ctx.stdout | trim }}"
+
+    - name: "Step 1: Confirm the Docker daemon answers"
+      community.docker.docker_host_info:
+      register: docker_info
+      failed_when: false
+
+    - name: "Step 1: Stop if Docker is not running"
+      ansible.builtin.assert:
+        that: docker_info.host_info is defined
+        fail_msg: Docker is not running. Start Docker Desktop and run the playbook again.
+        success_msg: "Docker {{ docker_info.host_info.ServerVersion | default('') }} is running"
+
+    - name: "Step 2: Check that .env exists"
+      ansible.builtin.stat:
+        path: "{{ project_root }}/.env"
+      register: env_file
+
+    - name: "Step 2: Stop if .env is missing"
+      ansible.builtin.assert:
+        that: env_file.stat.exists
+        fail_msg: "Missing .env. Run: cp .env.example .env, then fill in TMDB_API_KEY and JWT_SECRET"
+        quiet: true
+
+    - name: "Step 2: Load settings from .env"
+      ansible.builtin.set_fact:
+        dotenv: >-
+          {{ dotenv | default({}) | combine({
+               (item.split('=', 1)[0] | trim):
+               (item.split('=', 1)[1] | regex_replace('\s+#.*$', '') | trim | regex_replace('^([\'"])(.*)\1$', '\2'))
+             }) }}
+      loop: "{{ lookup('ansible.builtin.file', project_root + '/.env').splitlines() | select('match', '^\\s*[A-Za-z_][A-Za-z0-9_]*=') | list }}"
+      loop_control:
+        label: "{{ item.split('=', 1)[0] }}"
+      no_log: true
+
+    - name: "Step 2: Check that TMDB_API_KEY and JWT_SECRET are filled in"
+      ansible.builtin.assert:
+        that:
+          - dotenv.TMDB_API_KEY | default('') | length > 0
+          - dotenv.TMDB_API_KEY | default('') != 'your-tmdb-v3-api-key'
+          - dotenv.JWT_SECRET | default('') | length > 0
+          - not (dotenv.JWT_SECRET | default('')).startswith('change-me')
+        fail_msg: "Set TMDB_API_KEY and JWT_SECRET in .env (JWT_SECRET: openssl rand -hex 32)"
+        success_msg: TMDB_API_KEY, JWT_SECRET and POSTGRES_PASSWORD are set
+      no_log: true
+
+    - name: "Step 2: Keep the secrets as variables"
+      ansible.builtin.set_fact:
+        tmdb_api_key: "{{ dotenv.TMDB_API_KEY }}"
+        jwt_secret: "{{ dotenv.JWT_SECRET }}"
+        postgres_password: "{{ dotenv.POSTGRES_PASSWORD | default('showtime', true) }}"
+      no_log: true
+
+    - name: "Step 3: Look for ShowTime containers that are already running"
+      community.docker.docker_container_info:
+        name: "{{ item }}"
+      loop: ["{{ api_container }}", "{{ web_container }}"]
+      register: existing
+
+    - name: "Step 3: Check that ports {{ api_port }} and {{ web_port }} are free (skipped if ShowTime already holds them)"
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item.port }}"
+        state: stopped
+        timeout: 1
+        msg: "Port {{ item.port }} is in use. Stop what uses it (maybe 'make down') or pass -e api_port=... / -e web_port=..."
+      loop:
+        - { port: "{{ api_port }}", exists: "{{ existing.results[0].exists }}" }
+        - { port: "{{ web_port }}", exists: "{{ existing.results[1].exists }}" }
+      loop_control:
+        label: "{{ item.port }}"
+      when: not (item.exists | bool)
+
+    - name: "Step 4: Create a Docker network so the containers can reach each other by name"
+      community.docker.docker_network:
+        name: "{{ network }}"
+
+    - name: "Step 5: Create a volume to keep the database data"
+      community.docker.docker_volume:
+        name: "{{ pg_volume }}"
+
+    - name: "Step 6: Start PostgreSQL 17 (the database)"
+      community.docker.docker_container:
+        name: "{{ pg_container }}"
+        image: postgres:17-alpine
+        networks: [{ name: "{{ network }}" }]
+        networks_cli_compatible: true
+        env:
+          POSTGRES_DB: showtime
+          POSTGRES_USER: showtime
+          POSTGRES_PASSWORD: "{{ postgres_password }}"
+        volumes: ["{{ pg_volume }}:/var/lib/postgresql/data"]
+        restart_policy: unless-stopped
+        state: started
+
+    - name: "Step 6: Wait until PostgreSQL accepts connections"
+      community.docker.docker_container_exec:
+        container: "{{ pg_container }}"
+        command: pg_isready -U showtime -d showtime
+      register: pg_ready
+      until: pg_ready.rc == 0
+      retries: 60
+      delay: 1
+      changed_when: false
+      failed_when: false
+
+    - name: "Step 6: Stop if PostgreSQL did not start"
+      ansible.builtin.assert:
+        that: pg_ready.rc | default(1) == 0
+        fail_msg: "PostgreSQL was not ready after 60s. Check: docker logs {{ pg_container }}"
+        quiet: true
+
+    - name: "Step 7: Start Redis 7 (the cache)"
+      community.docker.docker_container:
+        name: "{{ redis_container }}"
+        image: redis:7-alpine
+        command: [redis-server, --maxmemory, 128mb, --maxmemory-policy, allkeys-lru]
+        networks: [{ name: "{{ network }}" }]
+        networks_cli_compatible: true
+        restart_policy: unless-stopped
+        state: started
+
+    - name: "Step 7: Wait until Redis answers PING"
+      community.docker.docker_container_exec:
+        container: "{{ redis_container }}"
+        command: redis-cli ping
+      register: redis_ready
+      until: (redis_ready.stdout | default('')) == 'PONG'
+      retries: 30
+      delay: 1
+      changed_when: false
+
+    - name: "Step 8: Build the backend (API) image from backend/Dockerfile"
+      community.docker.docker_image_build:
+        name: "{{ api_image }}"
+        tag: "{{ image_tag }}"
+        path: "{{ project_root }}/backend"
+        rebuild: always
+
+    - name: "Step 9: Start the backend on http://localhost:{{ api_port }} (it creates the database tables on first start)"
+      community.docker.docker_container:
+        name: "{{ api_container }}"
+        image: "{{ api_image }}:{{ image_tag }}"
+        networks: [{ name: "{{ network }}" }]
+        networks_cli_compatible: true
+        published_ports: ["{{ api_port }}:4000"]
+        env:
+          NODE_ENV: production
+          DATABASE_URL: "postgres://showtime:{{ postgres_password }}@{{ pg_container }}:5432/showtime"
+          REDIS_URL: "redis://{{ redis_container }}:6379"
+          TMDB_API_KEY: "{{ tmdb_api_key }}"
+          JWT_SECRET: "{{ jwt_secret }}"
+          CORS_ORIGINS: "http://localhost:{{ web_port }}"
+        read_only: true
+        security_opts: ["no-new-privileges:true"]
+        capabilities_drop: [ALL]
+        restart_policy: unless-stopped
+        state: started
+      no_log: true
+
+    - name: "Step 9: Wait until the backend is ready (/readyz checks database + Redis)"
+      ansible.builtin.uri:
+        url: "http://localhost:{{ api_port }}/readyz"
+        return_content: true
+      register: api_ready
+      until: api_ready.status == 200
+      retries: 60
+      delay: 1
+
+    - name: "Step 9: Show the backend readiness answer"
+      ansible.builtin.debug:
+        var: api_ready.json
+
+    - name: "Step 10: Build the frontend (web) image from frontend/Dockerfile"
+      community.docker.docker_image_build:
+        name: "{{ web_image }}"
+        tag: "{{ image_tag }}"
+        path: "{{ project_root }}/frontend"
+        rebuild: always
+
+    - name: "Step 11: Start the frontend on http://localhost:{{ web_port }} (nginx, forwards /api to the backend)"
+      community.docker.docker_container:
+        name: "{{ web_container }}"
+        image: "{{ web_image }}:{{ image_tag }}"
+        networks: [{ name: "{{ network }}" }]
+        networks_cli_compatible: true
+        published_ports: ["{{ web_port }}:8080"]
+        env:
+          BACKEND_URL: "http://{{ api_container }}:4000"
+        security_opts: ["no-new-privileges:true"]
+        capabilities_drop: [ALL]
+        restart_policy: unless-stopped
+        state: started
+
+    - name: "Step 11: Wait until the frontend answers"
+      ansible.builtin.uri:
+        url: "http://localhost:{{ web_port }}/nginx-health"
+      register: web_ready
+      until: web_ready.status == 200
+      retries: 30
+      delay: 1
+
+    - name: "Step 12: Smoke test: the web page loads"
+      ansible.builtin.uri:
+        url: "http://localhost:{{ web_port }}/"
+
+    - name: "Step 12: Smoke test: /api reaches the backend through nginx (also calls TMDB)"
+      ansible.builtin.uri:
+        url: "http://localhost:{{ web_port }}/api/public/posters"
+        status_code: [200, 502, 503]
+      register: posters
+
+    - name: Done
+      ansible.builtin.debug:
+        msg:
+          - "ShowTime is running."
+          - "App:   http://localhost:{{ web_port }}   (sign up, create a profile, browse)"
+          - "API:   http://localhost:{{ api_port }}/healthz"
+          - "/api/public/posters answered HTTP {{ posters.status }}{{ '' if posters.status == 200 else ' (check TMDB_API_KEY and: docker logs ' + api_container + ')' }}"
+          - "Logs:  docker logs -f {{ api_container }}"
+          - "Stop:  ansible-playbook stop.yml   (add -e wipe=true to also delete the database)"
