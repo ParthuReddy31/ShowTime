@@ -66,6 +66,11 @@ To change a setting, update the parameter and roll the instances: `aws autoscali
 4. **Push this repo first.** The bake instances run `ansible-pull` from `https://github.com/ParthuReddy31/ShowTime.git` (branch `main`),
    so `infra-dev/ansible`, `backend/` and `frontend/` must be on GitHub before `60-backend` and `90-frontend`.
 5. **TMDB key:** `export TF_VAR_tmdb_api_key=<your v3 key>` (kept out of files).
+6. **Bake SSH key:** `60-backend` and `90-frontend` log in to the bake instance with an SSH key, not a password.
+   They use `~/.ssh/id_ed25519` by default. To use a dedicated key instead (it must have no passphrase):
+   `ssh-keygen -t ed25519 -N "" -f ~/.ssh/showtime-bake`, then
+   `export TF_VAR_bake_public_key_path=~/.ssh/showtime-bake.pub TF_VAR_bake_private_key_path=~/.ssh/showtime-bake`.
+   The baked AMIs turn off SSH password logins; use `aws ssm start-session` to reach app instances.
 
 ## Create it
 

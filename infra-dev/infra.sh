@@ -47,6 +47,11 @@ for layer in "${layers[@]}"; do
   if [[ $layer == 60-backend && $action != destroy && -z ${TF_VAR_tmdb_api_key:-} ]]; then
     die "Set your TMDB key first: export TF_VAR_tmdb_api_key=..."
   fi
+  if [[ " ${NEEDS_VPN[*]} " == *" $layer "* && $action != destroy ]]; then
+    key="${TF_VAR_bake_private_key_path:-~/.ssh/id_ed25519}"
+    key="${key/#\~/$HOME}"
+    [[ -f $key && -f $key.pub ]] || die "Bake SSH key $key (and $key.pub) not found: see 'Bake SSH key' in README.md"
+  fi
   if [[ $AUTO == 0 && $action != plan ]]; then
     read -r -p "    Press Enter to continue, or type s to skip: " answer
     [[ $answer == s ]] && continue

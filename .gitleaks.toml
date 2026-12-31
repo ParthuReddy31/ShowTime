@@ -4,3 +4,18 @@ useDefault = true
 [allowlist]
 description = "Placeholders in examples"
 paths = ['''\.env\.example$''', '''terraform\.tfvars\.example$''']
+
+# The default rules miss a literal password in Terraform, e.g.
+#   variable "ssh_password" { default = "..." }   or   password = "..."
+# Pass secrets with TF_VAR_* or generate them with random_password instead.
+[[rules]]
+id = "terraform-hardcoded-secret"
+description = "Hardcoded password, secret or token in Terraform"
+path = '''\.tf$'''
+regex = '''(?i)(?:variable\s+"[a-z0-9_]*(?:password|passwd|secret|token)[a-z0-9_]*"\s*\{[^}]*?\bdefault\s*=\s*"[^"$]{4,}"|\b(?:password|passwd)\s*=\s*"[^"$]{4,}")'''
+keywords = ["password", "passwd", "secret", "token"]
+
+  # d34e3f4 published the SSH password of the public practice image, removed in the next commit.
+  # It stays in history; allow only that commit so CI can scan the full history.
+  [[rules.allowlists]]
+  commits = ["d34e3f4c633f4d6ea5a7fb878d594e480eab946f"]

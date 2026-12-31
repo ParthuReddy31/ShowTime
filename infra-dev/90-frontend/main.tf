@@ -1,7 +1,13 @@
 # 1. Temporary instance that we configure with Ansible and turn into a golden AMI.
 #    Terraform connects to its private IP: connect to the VPN first (or run from the peered default VPC).
+resource "aws_key_pair" "bake" {
+  key_name   = "${local.resource_name}-bake"
+  public_key = file(pathexpand(var.bake_public_key_path))
+}
+
 resource "aws_instance" "frontend" {
   ami                    = data.aws_ami.joindevops.id
+  key_name               = aws_key_pair.bake.key_name
   instance_type          = var.instance_type
   subnet_id              = local.private_subnet_ids[0]
   vpc_security_group_ids = [local.frontend_sg_id]
@@ -16,10 +22,10 @@ resource "null_resource" "frontend" {
   }
 
   connection {
-    host     = aws_instance.frontend.private_ip
-    type     = "ssh"
-    user     = var.ssh_user
-    password = var.ssh_password
+    host        = aws_instance.frontend.private_ip
+    type        = "ssh"
+    user        = var.ssh_user
+    private_key = file(pathexpand(var.bake_private_key_path))
   }
 
   provisioner "file" {

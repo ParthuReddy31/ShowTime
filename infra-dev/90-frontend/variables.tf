@@ -36,7 +36,12 @@ variable "ssh_user" {
   default = "ec2-user"
 }
 
-variable "ssh_password" {
-  default   = "DevOps321"
-  sensitive = true
+# Key pair Terraform uses to SSH to the bake instance (no password login).
+# Any unencrypted key works; create a dedicated one with: ssh-keygen -t ed25519 -N "" -f ~/.ssh/showtime-bake
+variable "bake_public_key_path" {
+  default = "~/.ssh/id_ed25519.pub"
+}
+
+variable "bake_private_key_path" {
+  default = "~/.ssh/id_ed25519"
 }

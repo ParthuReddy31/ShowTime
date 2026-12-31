@@ -263,7 +263,7 @@ Each layer has its own remote state, and layers pass IDs to each other through *
 **How it's built:**
 1. **Network first:** VPC, subnets, NAT gateways, security groups, bastion and VPN (layers `00`–`30`).
 2. **Data stores:** RDS PostgreSQL and ElastiCache Redis (`40`, `45`). Their connection strings are saved in SSM.
-3. **Golden AMIs:** for the backend and frontend, Terraform starts a temporary server. `ansible-pull` then installs the app on it from this repo (`infra-dev/ansible`), and Terraform stops the server and turns it into an AMI (`60`, `90`).
+3. **Golden AMIs:** for the backend and frontend, Terraform starts a temporary server and logs in to it with an SSH key (never a password). `ansible-pull` then installs the app on it from this repo (`infra-dev/ansible`) and turns off SSH password logins, and Terraform stops the server and turns it into an AMI (`60`, `90`).
 4. **Auto Scaling Groups** run that AMI behind the load balancers. They scale on CPU, and a new AMI replaces the servers one by one.
 5. **No secrets in AMIs:** each backend server reads its settings from SSM when it starts, using its IAM role. The settings are the database URL, the JWT secret and the TMDB key.
 6. **HTTPS:** an ACM wildcard certificate covers the public ALB and CloudFront (`70`, `80`, `100`).
@@ -279,9 +279,10 @@ export TF_VAR_tmdb_api_key=<your TMDB key>
 ./infra.sh destroy                                   # remove everything (≈ $160/month while it runs)
 ```
 
-Before you apply, check three things:
+Before you apply, check four things:
 - this repo is pushed to GitHub (the bake servers pull from it)
 - you are on the VPN for `60-backend` and `90-frontend`
+- you have an SSH key with no passphrase for the bake login: `~/.ssh/id_ed25519` by default, or set `TF_VAR_bake_public_key_path` and `TF_VAR_bake_private_key_path`
 - the state bucket and lock table exist
 
 All the details are in [infra-dev/README.md](infra-dev/README.md).
@@ -372,7 +373,7 @@ Create a **Multibranch Pipeline** that points at your repo:
 | # | Stage | Tool | Fails the build when |
 |---|---|---|---|
 | 1 | Checkout | git | skips itself for CI's own `[skip ci]` commits (prevents loops) |
-| 2 | Secret scan | Gitleaks | any credential is found in the repo history |
+| 2 | Secret scan | Gitleaks (default rules + a custom rule for passwords written into Terraform) | any credential is found in the repo history |
 | 3 | Build & unit test (parallel) | npm, node:test, Vitest | lint, typecheck or a test fails |
 | 4 | SAST | SonarQube | – |
 | 5 | Quality gate | SonarQube | the gate fails (bugs, vulnerabilities, coverage, duplication) |
@@ -416,6 +417,7 @@ GitHub Actions (`.github/workflows/pr-checks.yml`) runs the fast checks on every
   - app servers in private subnets
   - security groups that allow only the next hop
   - generated passwords stored in SSM
+  - no SSH passwords: the AMI bake logs in with an SSH key, the baked AMIs reject password and root logins, and you reach servers with `aws ssm start-session`
   - TLS to RDS with certificate verification
   - IMDSv2
   - a hardened systemd service
@@ -456,7 +458,8 @@ ShowTime was inspired by the popular "Netflix clone DevSecOps" tutorial, but it 
 - **Frontend:** the TypeScript typecheck and production build pass, and the Vitest unit tests pass. These cover shared helpers only; there are no component tests.
 - **Docker Compose:** smoke-tested end to end: registration, profiles, My List, progress, readiness, metrics, CSP headers, and non-root containers. The TMDB screens weren't checked, because no real API key was available.
 - **Helm:** the chart lints, and all 22 rendered resources pass strict `kubeconform` validation against Kubernetes 1.32.
-- **Terraform:** `terraform validate` passes for `terraform/` and for all 12 layers of `infra-dev/`.
+- **Terraform:** `terraform validate` passes for `terraform/` and for all 12 layers of `infra-dev/` (re-checked for `60-backend` and `90-frontend` after the switch to SSH-key bakes).
+- **Gitleaks Terraform rule:** its pattern was tested against the old password file (caught) and the current tree (nothing found). Gitleaks itself hasn't been run with it yet.
 - **Ansible:**
   - every playbook passes its syntax check
   - the AMI templates render correctly
@@ -467,7 +470,7 @@ ShowTime was inspired by the popular "Netflix clone DevSecOps" tutorial, but it 
 - the Jenkinsfile and the GitHub Actions workflow
 - the k6 load test, the Kyverno policies and the ArgoCD manifests
 - `scripts/manual-run.sh` and `ansible/run.yml` end to end with Docker running
-- anything against a real AWS account
+- anything against a real AWS account, including the SSH-key bake and the SSH lock-down in the baked AMIs
 
 ## 11. Cost and clean-up
 
