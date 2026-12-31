@@ -7,7 +7,7 @@ COPY . .
 # No secrets are baked into the bundle: all TMDB calls go through the backend.
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS runtime
 USER root
 RUN apk upgrade --no-cache && rm /etc/nginx/conf.d/default.conf
 USER 101
