@@ -12,6 +12,14 @@ resource "aws_instance" "backend" {
   subnet_id              = local.private_subnet_ids[0]
   vpc_security_group_ids = [local.backend_sg_id]
 
+  root_block_device {
+    encrypted = true
+  }
+
+  metadata_options {
+    http_tokens = "required"
+  }
+
   tags = { Name = "${local.resource_name}-bake" }
 }
 

@@ -66,7 +66,10 @@ To change a setting, update the parameter and roll the instances: `aws autoscali
 4. **Push this repo first.** The bake instances run `ansible-pull` from `https://github.com/ParthuReddy31/ShowTime.git` (branch `main`),
    so `infra-dev/ansible`, `backend/` and `frontend/` must be on GitHub before `60-backend` and `90-frontend`.
 5. **TMDB key:** `export TF_VAR_tmdb_api_key=<your v3 key>` (kept out of files).
-6. **Bake SSH key:** `60-backend` and `90-frontend` log in to the bake instance with an SSH key, not a password.
+6. **Admin networks:** the bastion and the VPN server accept connections only from `admin_cidrs`, which can't be `0.0.0.0/0`.
+   `infra.sh` sets it to your current public IP when you don't: `export TF_VAR_admin_cidrs='["203.0.113.0/24"]'` to widen it.
+   If your IP changes, run `./infra.sh apply 10-sg` again.
+7. **Bake SSH key:** `60-backend` and `90-frontend` log in to the bake instance with an SSH key, not a password.
    They use `~/.ssh/id_ed25519` by default. To use a dedicated key instead (it must have no passphrase):
    `ssh-keygen -t ed25519 -N "" -f ~/.ssh/showtime-bake`, then
    `export TF_VAR_bake_public_key_path=~/.ssh/showtime-bake.pub TF_VAR_bake_private_key_path=~/.ssh/showtime-bake`.

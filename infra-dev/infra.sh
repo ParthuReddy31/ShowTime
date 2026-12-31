@@ -47,6 +47,14 @@ for layer in "${layers[@]}"; do
   if [[ $layer == 60-backend && $action != destroy && -z ${TF_VAR_tmdb_api_key:-} ]]; then
     die "Set your TMDB key first: export TF_VAR_tmdb_api_key=..."
   fi
+  if [[ $layer == 10-sg && -z ${TF_VAR_admin_cidrs:-} ]]; then
+    # Only your own IP may reach the bastion and the VPN server. Override for a wider office range:
+    #   export TF_VAR_admin_cidrs='["203.0.113.0/24"]'
+    my_ip=$(curl -fsS --max-time 10 https://checkip.amazonaws.com | tr -d '[:space:]') || die "Could not find your public IP: set TF_VAR_admin_cidrs"
+    [[ $my_ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Unexpected public IP '$my_ip': set TF_VAR_admin_cidrs"
+    export TF_VAR_admin_cidrs="[\"$my_ip/32\"]"
+    echo "    Bastion and VPN reachable only from $my_ip/32 (TF_VAR_admin_cidrs)"
+  fi
   if [[ " ${NEEDS_VPN[*]} " == *" $layer "* && $action != destroy ]]; then
     key="${TF_VAR_bake_private_key_path:-~/.ssh/id_ed25519}"
     key="${key/#\~/$HOME}"

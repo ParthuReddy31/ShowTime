@@ -8,6 +8,10 @@ resource "aws_instance" "bastion" {
     http_tokens = "required"
   }
 
+  root_block_device {
+    encrypted = true
+  }
+
   tags = { Name = local.instance_name }
 }
 

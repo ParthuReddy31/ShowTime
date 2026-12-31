@@ -14,3 +14,12 @@ output "database_url" {
 output "redis_url" {
   value = var.enable_managed_data ? "redis://${aws_elasticache_cluster.redis[0].cache_nodes[0].address}:6379" : null
 }
+
+# Paste into GitHub → Settings → Secrets and variables → Actions → Variables (see README, "Release from GitHub Actions").
+output "github_release_role_arn" {
+  value = aws_iam_role.github_release.arn
+}
+
+output "ecr_registry" {
+  value = split("/", aws_ecr_repository.app["showtime-api"].repository_url)[0]
+}

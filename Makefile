@@ -3,7 +3,7 @@
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
-up: ## Run the full stack locally on http://localhost:8080
+up: ## Run the full stack locally on http://localhost:8081
 	docker compose up -d --build
 
 monitoring: ## Also start Prometheus (:9090) and Grafana (:3000)

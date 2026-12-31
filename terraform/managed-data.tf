@@ -31,6 +31,7 @@ resource "aws_security_group" "data" {
 
 resource "aws_db_instance" "postgres" {
   count                        = var.enable_managed_data ? 1 : 0
+  copy_tags_to_snapshot        = true
   identifier                   = "${var.cluster_name}-db"
   engine                       = "postgres"
   engine_version               = "17"

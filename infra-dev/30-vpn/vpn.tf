@@ -23,6 +23,10 @@ resource "aws_instance" "openvpn" {
   vpc_security_group_ids = [data.aws_ssm_parameter.vpn_sg_id.value]
   user_data              = templatefile("${path.module}/user-data.sh.tpl", { admin_password = random_password.vpn_admin.result })
 
+  root_block_device {
+    encrypted = true
+  }
+
   tags = { Name = local.instance_name }
 }
 

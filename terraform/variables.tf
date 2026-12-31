@@ -60,3 +60,15 @@ variable "grafana_admin_password" {
   type      = string
   sensitive = true
 }
+
+# GitHub repository (owner/name) allowed to push images from its main branch (terraform/ci.tf).
+variable "github_repo" {
+  type    = string
+  default = "ParthuReddy31/ShowTime"
+}
+
+# Set to false if this AWS account already has the token.actions.githubusercontent.com OIDC provider.
+variable "create_github_oidc_provider" {
+  type    = bool
+  default = true
+}

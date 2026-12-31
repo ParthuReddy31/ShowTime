@@ -1,0 +1,15 @@
+# ansible-lint settings for both Ansible folders (run from the repo root: ansible-lint ansible infra-dev/ansible)
+profile: production
+offline: true
+
+# infra-dev/ansible/main.yml is run by ansible-pull with these set on the command line (see bake.sh).
+extra_vars:
+  COMPONENT: backend
+  ENVIRONMENT: dev
+  DOMAIN_NAME: example.com
+  VPC_CIDR: 10.0.0.0/16
+
+skip_list:
+  # ansible/run.yml task names read as numbered steps with the real port or name in the middle;
+  # they are what `ansible-playbook run.yml --step` shows, so they stay readable on purpose.
+  - name[template]

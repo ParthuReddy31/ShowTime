@@ -56,6 +56,8 @@
 
 - 🐳 Hardened containers (non-root, read-only)
 - 🔍 Jenkins: tests + **8 scanners**, blocks bad releases
+- 🤖 PR checks lint the IaC too: **tflint · checkov · ansible-lint · actionlint**
+- 🔐 Optional **GitHub Actions → ECR** release with **AWS OIDC** (no stored keys)
 - ✍️ **SBOM + Cosign** signature on every image
 - 🚦 **Kyverno** rejects unsigned images in Kubernetes
 - 🏗️ **Terraform**: EC2 *or* EKS on AWS
@@ -67,6 +69,35 @@
 
 > [!NOTE]
 > Movie data comes from [TMDB](https://www.themoviedb.org/). This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+---
+
+## 🆕 What's new
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🔑 No more SSH passwords
+- 🗝️ Image bakes log in with an **SSH key**
+- 🚫 Baked AMIs **reject password and root logins**
+- 🔎 New **Gitleaks rule** catches passwords in `.tf` files
+- 🧱 Bastion & VPN **only reachable from your IP**, never `0.0.0.0/0`
+
+</td>
+<td width="50%" valign="top">
+
+### 🤖 Stronger CI/CD
+- 🏗️ **tflint + checkov** on all 13 Terraform roots
+- 🅰️ **ansible-lint** (production profile), 🧪 **actionlint**
+- 📌 Every action **pinned to a commit hash** + **Dependabot**
+- ☁️ Opt-in **release to ECR** via OIDC ([how](#gha-release))
+
+</td>
+</tr>
+</table>
+
+<sub>Along the way the new linters caught a real bug (`ansible/run.yml` used an invalid `capabilities_drop` option, now `cap_drop`) and pushed some cheap hardening: encrypted root volumes, IMDSv2 on bake servers, descriptions on every security-group rule.</sub>
 
 ---
 
@@ -139,7 +170,10 @@ flowchart LR
   end
   h --> argo[🔄 ArgoCD] --> kyv{🚦 Kyverno<br/>signed? pinned? non-root?} --> eks[☸️ EKS]
   eks --> zap[🕷️ OWASP ZAP DAST]
+  dev -. "or: release.yml (OIDC → ECR)" .-> gha[🤖 GitHub Actions] -.-> h
 ```
+
+<sub>Solid line: the Jenkins release. Dotted line: the optional GitHub Actions release. Turn on one, not both.</sub>
 
 <details>
 <summary><b>📋 Every pipeline stage and what fails it</b></summary>
@@ -165,7 +199,19 @@ flowchart LR
 | post | Reports + notify | HTML Publisher, Slack, email | – |
 
 When Kubernetes admits a pod, **Kyverno** re-checks that the image is signed, pinned and hardened, so even a manual `kubectl apply` can't bypass the pipeline.
-**GitHub Actions** (`.github/workflows/pr-checks.yml`) runs the fast checks on every pull request: tests, Gitleaks, Trivy, Hadolint and image scans.
+**GitHub Actions** (`.github/workflows/pr-checks.yml`) runs the fast checks on every pull request:
+
+| Job | Checks |
+|---|---|
+| `test` | lint, unit tests and `npm audit` for the API and the web app |
+| `security` | Gitleaks (full history), Trivy (deps, secrets, IaC), Hadolint |
+| `terraform` | `fmt -check`, `validate` and **tflint** (AWS ruleset) for `terraform/` and all 12 `infra-dev/` layers |
+| `checkov` | Terraform, workflows and Dockerfiles; accepted findings are listed with reasons in `.checkov.yaml` |
+| `ansible` | **ansible-lint** with the `production` profile on both Ansible folders (`.ansible-lint`) |
+| `workflows` | **actionlint** + shellcheck on the workflow files |
+| `images` | builds both images and fails on CRITICAL CVEs |
+
+Every action is pinned to a **commit hash**, not a movable tag, and **Dependabot** (`.github/dependabot.yml`) opens weekly PRs for npm, Docker base images, actions and Terraform providers/modules.
 
 </details>
 
@@ -205,13 +251,18 @@ ShowTime/
 ├── 🅰️ ansible/                 run the stack locally with Ansible (path 3)
 ├── ☁️ infra-dev/               AWS EC2: 12 Terraform layers + AMI-baking Ansible (path 5)
 ├── ☸️ terraform/               AWS EKS: VPC, EKS, add-ons, optional RDS/ElastiCache (path 6)
+│   └── ci.tf                   ECR repos + GitHub OIDC release role + Kyverno ECR read access
 ├── ⛵ helm/showtime/           Helm chart (+ alert rules and Grafana dashboard in files/)
 ├── 🔄 argocd/                  AppProject + Application (GitOps)
 ├── 🚦 policies/kyverno/        admission policies
 ├── 📈 monitoring/              Prometheus + Grafana for local runs
 ├── 🏋️ loadtest/k6-smoke.js     load test with SLO thresholds
 ├── 🔧 Jenkinsfile              the full DevSecOps pipeline
-├── 🤖 .github/workflows/       pull request checks
+├── 🤖 .github/
+│   ├── workflows/pr-checks.yml  PR checks: tests, scanners, Terraform/Ansible/workflow linters
+│   ├── workflows/release.yml    optional release to ECR with AWS OIDC
+│   └── dependabot.yml           weekly update PRs (npm, Docker, actions, Terraform)
+├── 🧹 .tflint.hcl, .checkov.yaml, .ansible-lint   linter settings (checkov skips carry reasons)
 ├── sonar-project.properties, .gitleaks.toml, .trivyignore, .hadolint.yaml
 └── Makefile                    shortcuts (make help)
 ```
@@ -338,8 +389,9 @@ make scan      # same Gitleaks + Trivy scans as CI
 |---|---|---|
 | **Style** | Classic three-tier VMs | Kubernetes + GitOps |
 | **Compute** | Golden AMIs in Auto Scaling Groups | EKS with 2 Spot t3.medium nodes |
-| **Deploys by** | Baking a new AMI → rolling refresh | Jenkins bumps a tag → ArgoCD syncs |
-| **Admin access** | OpenVPN + bastion, SSM Session Manager | `kubectl` from allowed CIDRs |
+| **Deploys by** | Baking a new AMI → rolling refresh | Jenkins *or* GitHub Actions bumps a tag → ArgoCD syncs |
+| **Registry** | – (app is baked into the AMI) | Docker Hub (Jenkins) or ECR (GitHub Actions) |
+| **Admin access** | OpenVPN + bastion from `admin_cidrs` only, SSM Session Manager | `kubectl` from allowed CIDRs |
 | **Rough cost** | ≈ $160 / month | ≈ $5–6 / day |
 | **Tear down** | `cd infra-dev && ./infra.sh destroy` | delete the ArgoCD app, then `terraform destroy` |
 
@@ -381,6 +433,7 @@ export TF_VAR_tmdb_api_key=<your TMDB key>
 - [ ] You're on the VPN for `60-backend` and `90-frontend`
 - [ ] You have an SSH key **without a passphrase** for the bake login: `~/.ssh/id_ed25519` by default, or set `TF_VAR_bake_public_key_path` and `TF_VAR_bake_private_key_path`
 - [ ] The state bucket and lock table exist
+- [ ] Only your network can reach the bastion and VPN: `infra.sh` sets `TF_VAR_admin_cidrs` to your current public IP (`/32`). Set it yourself for a wider range, and re-apply `10-sg` if your IP changes
 
 📖 Full runbook: [infra-dev/README.md](infra-dev/README.md)
 
@@ -456,6 +509,39 @@ Create a **Multibranch Pipeline** on your repo: **pull requests** run tests and 
 
 </details>
 
+<a id="gha-release"></a>
+
+<details>
+<summary><b>Step 4 (alternative) · 🤖 Release from GitHub Actions to ECR, no stored AWS keys</b></summary>
+
+<br/>
+
+`.github/workflows/release.yml` does Jenkins' `main` stages (build → Trivy → SBOM → push → cosign sign + attest → tag bump) on GitHub.
+It logs in to AWS with **OIDC**: GitHub's token is swapped for a short-lived role that can only push to the two ECR repos, and only from `main`.
+`terraform apply` in `terraform/` creates the ECR repos (immutable tags, scan on push), that role, and read access for Kyverno to check signatures in ECR.
+
+```mermaid
+flowchart LR
+  gh[GitHub Actions on main] -- OIDC token --> sts[AWS STS] -- 1-hour role --> ecr[(ECR)]
+  gh -- cosign sign + SBOM --> ecr
+  gh -- "[skip ci] tag bump" --> git[helm/showtime/values.yaml] --> argo[ArgoCD]
+  kyv[Kyverno<br/>Pod Identity] -- verify signature --> ecr
+```
+
+It stays **off** until you set the variable below. **Use it or Jenkins, not both:** both bump the same Helm values.
+
+| GitHub → Settings → Secrets and variables → Actions | Value |
+|---|---|
+| Variable `AWS_RELEASE_ROLE_ARN` | `terraform output -raw github_release_role_arn` |
+| Variable `AWS_REGION` (optional) | defaults to `us-east-1` |
+| Secret `COSIGN_PRIVATE_KEY` | contents of `cosign.key` |
+| Secret `COSIGN_PASSWORD` | its password |
+
+> [!NOTE]
+> Already have the GitHub OIDC provider in this AWS account? Set `create_github_oidc_provider = false`. If `main` is branch-protected, allow `github-actions[bot]` to push, or the tag bump step fails.
+
+</details>
+
 > [!NOTE]
 > On EKS, delete the ArgoCD application **before** `terraform destroy`. That removes the app's load balancers before Terraform deletes the network.
 
@@ -476,8 +562,8 @@ Create a **Multibranch Pipeline** on your repo: **pull requests** run tests and 
 | 📜 **Logs** | `Authorization` header stripped |
 | ☸️ **Kubernetes** | Restricted Pod Security · no service-account tokens · default-deny NetworkPolicies · `/metrics` only from monitoring · **Kyverno** blocks `:latest`, root and unsigned images |
 | ☁️ **AWS EKS** | KMS-encrypted secrets · control-plane audit logs · IMDSv2 hop limit 1 · encrypted volumes · VPC flow logs · private subnets |
-| 🖥️ **AWS EC2** | Private subnets · next-hop-only security groups · generated passwords in SSM · **no SSH passwords** (key-based bake, AMIs reject password and root logins, access via `aws ssm start-session`) · verified TLS to RDS · IMDSv2 · hardened systemd unit |
-| 🔁 **Repo & CI** | Gitleaks over full history, including a custom rule for passwords written into Terraform |
+| 🖥️ **AWS EC2** | Private subnets · next-hop-only security groups · generated passwords in SSM · **no SSH passwords** (key-based bake, AMIs reject password and root logins, access via `aws ssm start-session`) · bastion and VPN reachable only from `admin_cidrs` (never `0.0.0.0/0`) · encrypted root volumes · verified TLS to RDS · IMDSv2 · hardened systemd unit |
+| 🔁 **Repo & CI** | Gitleaks over full history (plus a custom rule for passwords in Terraform) · tflint · checkov · ansible-lint · actionlint · actions pinned to commit hashes · Dependabot · releases use AWS OIDC, no stored keys |
 
 ---
 
@@ -486,7 +572,7 @@ Create a **Multibranch Pipeline** on your repo: **pull requests** run tests and 
 ShowTime was inspired by the popular "Netflix clone DevSecOps" tutorial, then **rebuilt from scratch** with its own design.
 
 <details>
-<summary><b>See the full comparison (20 areas)</b></summary>
+<summary><b>See the full comparison (25 areas)</b></summary>
 
 <br/>
 
@@ -514,6 +600,9 @@ ShowTime was inspired by the popular "Netflix clone DevSecOps" tutorial, then **
 | **Notifications** | Email | Slack + email with scan reports |
 | **Load testing** | – | **k6** with SLO thresholds |
 | **Local running** | Long manual README | Compose, step-by-step script, Ansible, minikube, `Makefile` |
+| **IaC quality** | – | **tflint**, **checkov**, **ansible-lint** and **actionlint** on every PR |
+| **CI supply chain** | Actions on movable tags | Actions **pinned to commit hashes**, **Dependabot**, AWS access by **OIDC** |
+| **Admin access** | SSH open to the world | SSH keys only, bastion/VPN limited to your IP, SSM Session Manager |
 
 </details>
 
@@ -529,10 +618,11 @@ ShowTime was inspired by the popular "Netflix clone DevSecOps" tutorial, then **
 | Frontend | ✅ | Typecheck, production build and Vitest unit tests pass (shared helpers only; no component tests) |
 | Docker Compose | ✅ | End-to-end smoke test: registration, profiles, My List, progress, readiness, metrics, CSP, non-root. TMDB screens not checked (no real key) |
 | Helm | ✅ | Lints; all 22 rendered resources pass strict `kubeconform` against Kubernetes 1.32 |
-| Terraform | ✅ | `terraform validate` passes for `terraform/` and all 12 `infra-dev/` layers (re-checked for `60-backend` / `90-frontend` after the switch to SSH-key bakes) |
-| Ansible | ✅ | Playbook syntax checks, AMI templates render, SSM settings loader tested with a fake AWS CLI, `ansible/run.yml` stops cleanly without Docker |
+| Terraform | ✅ | `fmt`, `validate` and tflint pass for `terraform/` and all 12 `infra-dev/` layers; checkov passes with the skips in `.checkov.yaml` |
+| Ansible | ✅ | ansible-lint `production` profile passes on both folders; AMI templates render; SSM settings loader tested with a fake AWS CLI; `ansible/run.yml` stops cleanly without Docker |
+| Workflow files | ✅ | actionlint + shellcheck pass on `pr-checks.yml` and `release.yml` |
 | Gitleaks Terraform rule | 🟡 | Pattern tested: catches the old password file, finds nothing in the current tree. Not yet run inside Gitleaks |
-| Jenkinsfile, GitHub Actions workflow | ⏳ | Not run yet |
+| Jenkinsfile, GitHub Actions workflows | ⏳ | Not run on a real runner yet (linted only) |
 | k6 load test, Kyverno policies, ArgoCD manifests | ⏳ | Not run yet |
 | `manual-run.sh`, `ansible/run.yml` end to end | ⏳ | Not run with Docker up yet |
 | Real AWS account | ⏳ | Nothing applied yet, including the SSH-key bake and the SSH lock-down in baked AMIs |

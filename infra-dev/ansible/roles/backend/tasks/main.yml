@@ -26,12 +26,12 @@
 
 - name: Check whether the AWS CLI is installed
   ansible.builtin.command: bash -c "command -v aws"
-  register: aws_cli
+  register: backend_aws_cli
   changed_when: false
   failed_when: false
 
 - name: Install AWS CLI v2 (used to load settings from SSM)
-  when: aws_cli.rc != 0
+  when: backend_aws_cli.rc != 0
   block:
     - name: Download AWS CLI v2
       ansible.builtin.get_url:

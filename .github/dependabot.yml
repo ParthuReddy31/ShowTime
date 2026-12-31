@@ -1,0 +1,30 @@
+# Weekly update PRs for everything ShowTime pins. Each PR goes through pr-checks.yml like any other change.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/backend", "/frontend"]
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 10
+    groups:
+      # One PR for routine minor/patch bumps; majors still come one at a time.
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: ["/backend", "/frontend"]
+    schedule: { interval: weekly, day: monday }
+
+  # Bumps the commit hashes in .github/workflows (and the tag comments next to them).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: terraform
+    directories: ["/terraform", "/infra-dev/*"]
+    schedule: { interval: weekly, day: monday }
+    groups:
+      terraform:
+        patterns: ["*"]

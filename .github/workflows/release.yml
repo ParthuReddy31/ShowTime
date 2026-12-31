@@ -1,0 +1,121 @@
+# Release from GitHub Actions: build → scan → SBOM → push to ECR → cosign sign + attest → GitOps tag bump.
+# It does what the Jenkinsfile's main-branch stages do, without any stored AWS keys: GitHub's OIDC token is
+# exchanged for the short-lived role created in terraform/ci.tf.
+#
+# Off until you turn it on. Use this OR Jenkins for releases, not both (both would bump helm/showtime/values.yaml).
+#   Repo → Settings → Secrets and variables → Actions:
+#     Variables: AWS_RELEASE_ROLE_ARN = terraform output github_release_role_arn
+#                AWS_REGION           = us-east-1 (optional; the default)
+#     Secrets:   COSIGN_PRIVATE_KEY   = contents of cosign.key
+#                COSIGN_PASSWORD      = its password
+name: Release (ECR)
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - helm/showtime/values.yaml # the tag bump below; GitHub also skips "[skip ci]" commits
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false # never cancel a release half-way through
+
+jobs:
+  release:
+    if: vars.AWS_RELEASE_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # push the tag bump
+      id-token: write # OIDC token for AWS
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      TRIVY_IMAGE: aquasec/trivy:0.61.0
+      SYFT_IMAGE: anchore/syft:v1.22.0
+      COSIGN_IMAGE: gcr.io/projectsigstore/cosign:v2.4.3 # same as Jenkins, so Kyverno verifies both the same way
+      YQ_IMAGE: mikefarah/yq:4.45.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Image tag
+        run: echo "IMAGE_TAG=${GITHUB_RUN_NUMBER}-${GITHUB_SHA::8}" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: showtime-release-${{ github.run_id }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+      - name: Build images
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          docker build --pull -t "$REGISTRY/showtime-api:$IMAGE_TAG" backend
+          docker build --pull -t "$REGISTRY/showtime-web:$IMAGE_TAG" frontend
+
+      - name: Scan images and write SBOMs
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          mkdir -p reports
+          for name in showtime-api showtime-web; do
+            img="$REGISTRY/$name:$IMAGE_TAG"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/src "$TRIVY_IMAGE" image \
+              --severity CRITICAL,HIGH --ignore-unfixed --ignorefile /src/.trivyignore --exit-code 1 \
+              --format table --output "/src/reports/trivy-$name.txt" "$img"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/src "$SYFT_IMAGE" \
+              "$img" -o "cyclonedx-json=/src/reports/sbom-$name.cdx.json"
+          done
+
+      - name: Push, sign and attest
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          [ -n "$COSIGN_PRIVATE_KEY" ] || { echo "::error::Set the COSIGN_PRIVATE_KEY secret"; exit 1; }
+          key="$RUNNER_TEMP/cosign.key"
+          printf '%s\n' "$COSIGN_PRIVATE_KEY" > "$key"
+          chmod 600 "$key"
+          cosign() {
+            docker run --rm -e COSIGN_PASSWORD -e DOCKER_CONFIG=/docker \
+              -v "$HOME/.docker":/docker:ro -v "$key":/cosign.key:ro -v "$PWD":/src "$COSIGN_IMAGE" "$@"
+          }
+          for name in showtime-api showtime-web; do
+            docker push "$REGISTRY/$name:$IMAGE_TAG"
+            # Sign the immutable digest, not the tag, and attach the SBOM as a signed attestation.
+            digest=$(docker inspect --format='{{index .RepoDigests 0}}' "$REGISTRY/$name:$IMAGE_TAG")
+            cosign sign --yes --key /cosign.key "$digest"
+            cosign attest --yes --key /cosign.key --type cyclonedx \
+              --predicate "/src/reports/sbom-$name.cdx.json" "$digest"
+          done
+          rm -f "$key"
+
+      - name: "GitOps: point the Helm values at the new images"
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          docker run --rm -u "$(id -u):$(id -g)" -e TAG="$IMAGE_TAG" -e REGISTRY -v "$PWD":/workdir "$YQ_IMAGE" -i \
+            '.global.imageRegistry = strenv(REGISTRY) | .backend.image.tag = strenv(TAG) | .frontend.image.tag = strenv(TAG)' \
+            helm/showtime/values.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add helm/showtime/values.yaml
+          git commit -m "deploy: showtime $IMAGE_TAG [skip ci]"
+          git push origin HEAD:main
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: release-reports-${{ env.IMAGE_TAG }}
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 30

@@ -1,0 +1,38 @@
+# checkov settings (CI: checkov --config-file .checkov.yaml). Any finding not listed here fails the PR.
+# Every skip says why it is acceptable for this dev environment. Revisit them before a production setup.
+directory:
+  - .
+framework:
+  - terraform
+  - github_actions
+  - dockerfile
+skip-path:
+  - node_modules
+compact: true
+quiet: true
+skip-check:
+  # --- Accepted by design ---
+  - CKV_TF_1        # registry modules are pinned by exact version; git modules are pinned to a commit hash
+  - CKV2_AWS_34     # plain String SSM parameters hold IDs and ARNs, not secrets; secrets are SecureString
+  - CKV_AWS_337     # SecureString parameters use the AWS-managed SSM key; a customer KMS key adds cost, not protection here
+  - CKV_AWS_24      # SSH from var.admin_cidrs only; a validation rule rejects 0.0.0.0/0 and infra.sh defaults it to your IP
+  - CKV_AWS_260     # port 80 on the public web ALB only redirects to HTTPS
+  - CKV_AWS_2       # the internal app ALB is HTTP inside the VPC; TLS ends at the public ALB and CloudFront
+  - CKV_AWS_103     # same internal HTTP listener, so no TLS policy applies
+  - CKV_AWS_378     # target groups are HTTP behind an ALB in private subnets
+  - CKV2_AWS_71     # one wildcard certificate covers the per-environment hostnames on purpose
+  - CKV2_AWS_41     # bastion, VPN and bake instances need no AWS API access; app instances do have IAM roles
+  - CKV_AWS_135     # t3 instances are EBS-optimized by default; checkov can't see that
+  - CKV_AWS_79      # OpenVPN Access Server vendor image: its own scripts read instance metadata (others use IMDSv2)
+  # --- Cost trade-offs for dev ---
+  - CKV_AWS_126     # detailed EC2 monitoring (paid); CPU scaling works on standard metrics
+  - CKV_AWS_134     # ElastiCache backups: Redis is only a cache, nothing to restore
+  - CKV2_AWS_30     # RDS query logging (CloudWatch cost)
+  - CKV_AWS_68      # WAF on CloudFront (paid); the API has its own rate limits
+  - CKV2_AWS_47     # WAF managed rules (needs WAF)
+  - CKV_AWS_86      # CloudFront access logs (S3 cost)
+  - CKV_AWS_310     # CloudFront origin failover: there is a single origin
+  - CKV_AWS_374     # geo restriction: the site is meant to be reachable worldwide
+  - CKV_AWS_305     # default root object: every path is proxied to nginx, which serves index.html
+  - CKV2_AWS_32     # response headers policy: nginx already sets CSP and the other security headers
+  - CKV_AWS_394     # EKS VPC uses the first available zones; pinning zone IDs is only needed across accounts

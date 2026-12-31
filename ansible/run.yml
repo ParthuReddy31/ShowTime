@@ -179,7 +179,7 @@
           CORS_ORIGINS: "http://localhost:{{ web_port }}"
         read_only: true
         security_opts: ["no-new-privileges:true"]
-        capabilities_drop: [ALL]
+        cap_drop: [ALL]
         restart_policy: unless-stopped
         state: started
       no_log: true
@@ -214,7 +214,7 @@
         env:
           BACKEND_URL: "http://{{ api_container }}:4000"
         security_opts: ["no-new-privileges:true"]
-        capabilities_drop: [ALL]
+        cap_drop: [ALL]
         restart_policy: unless-stopped
         state: started
 
@@ -242,6 +242,8 @@
           - "ShowTime is running."
           - "App:   http://localhost:{{ web_port }}   (sign up, create a profile, browse)"
           - "API:   http://localhost:{{ api_port }}/healthz"
-          - "/api/public/posters answered HTTP {{ posters.status }}{{ '' if posters.status == 200 else ' (check TMDB_API_KEY and: docker logs ' + api_container + ')' }}"
+          - >-
+            /api/public/posters answered HTTP {{ posters.status }}{{ '' if posters.status == 200
+            else ' (check TMDB_API_KEY and: docker logs ' + api_container + ')' }}
           - "Logs:  docker logs -f {{ api_container }}"
           - "Stop:  ansible-playbook stop.yml   (add -e wipe=true to also delete the database)"

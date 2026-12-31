@@ -68,7 +68,8 @@ spec:
       verifyImages:
         - failureAction: Enforce
           imageReferences:
-            - "docker.io/YOUR_DOCKERHUB_USER/showtime-*"
+            - "docker.io/YOUR_DOCKERHUB_USER/showtime-*"        # Jenkins pipeline
+            - "*.dkr.ecr.*.amazonaws.com/showtime-*"           # GitHub Actions release (terraform/ci.tf)
           attestors:
             - entries:
                 - keys:

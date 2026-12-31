@@ -1,4 +1,4 @@
-- name: Select the Node.js {{ NODE_STREAM }} module stream
+- name: Select the Node.js module stream {{ NODE_STREAM }}
   ansible.builtin.shell: |
     dnf module reset -y nodejs
     dnf module enable -y nodejs:{{ NODE_STREAM }}
@@ -11,13 +11,13 @@
 
 - name: Show the Node.js version
   ansible.builtin.command: node --version
-  register: node_version
+  register: common_node_version
   changed_when: false
 
 - name: Check that Node.js is version {{ NODE_STREAM }}
   ansible.builtin.assert:
-    that: node_version.stdout is match('v' + NODE_STREAM + '\.')
-    fail_msg: "Expected Node.js {{ NODE_STREAM }}, got {{ node_version.stdout }}"
+    that: common_node_version.stdout is match('v' + NODE_STREAM + '\.')
+    fail_msg: "Expected Node.js {{ NODE_STREAM }}, got {{ common_node_version.stdout }}"
 
 # The practice image accepts SSH logins with a well-known password. Turn that off before the AMI is
 # captured, so no instance built from it can be reached that way. App instances are reached with
