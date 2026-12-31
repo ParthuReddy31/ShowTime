@@ -1,238 +1,318 @@
-# ShowTime: a DevSecOps OTT streaming platform
+<div align="center">
 
-## 1. What is this project?
+# 🎬 ShowTime
 
-**ShowTime is a movie and TV streaming website, plus everything needed to build, secure, ship and run it.** Think of a small Netflix:
-you sign up, pick a profile, browse rows of movies and shows, search, add titles to My List, watch trailers, and continue
-where you left off.
+### A small Netflix, built and shipped the DevSecOps way
 
-The app is only half of the project. The other half is the **DevOps and security work around it**:
+**Movie & TV streaming app** · **8 security scanners in CI** · **signed images** · **GitOps** · **Terraform on AWS**
 
-| Part | What it gives you |
-|---|---|
-| **The app** | React website + Node.js API + PostgreSQL database + Redis cache |
-| **Containers** | Hardened Docker images (non-root, read-only, health checks) |
-| **CI/CD pipeline** | Jenkins runs tests and 8 security scanners, and **blocks the release** if anything serious is found |
-| **Supply chain security** | Every image gets a software bill of materials (SBOM) and a Cosign signature; Kubernetes refuses unsigned images |
-| **Infrastructure as code** | Terraform builds the whole AWS environment: either **EC2 + load balancers** or **EKS (Kubernetes)** |
-| **Configuration management** | Ansible configures servers and builds the golden AMIs |
-| **GitOps** | ArgoCD deploys whatever version is committed to Git |
-| **Monitoring** | Prometheus metrics, a Grafana dashboard and alert rules |
+[![PR checks](https://github.com/ParthuReddy31/ShowTime/actions/workflows/pr-checks.yml/badge.svg)](https://github.com/ParthuReddy31/ShowTime/actions/workflows/pr-checks.yml)
+![Node 22](https://img.shields.io/badge/Node-22_LTS-339933?logo=nodedotjs&logoColor=white)
+![React 18](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-cache-DC382D?logo=redis&logoColor=white)
+<br/>
+![Docker](https://img.shields.io/badge/Docker-hardened-2496ED?logo=docker&logoColor=white)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-Helm-326CE5?logo=kubernetes&logoColor=white)
+![Terraform](https://img.shields.io/badge/Terraform-AWS-7B42BC?logo=terraform&logoColor=white)
+![Ansible](https://img.shields.io/badge/Ansible-AMIs-EE0000?logo=ansible&logoColor=white)
+![Jenkins](https://img.shields.io/badge/Jenkins-pipeline-D24939?logo=jenkins&logoColor=white)
+![ArgoCD](https://img.shields.io/badge/ArgoCD-GitOps-EF7B4D?logo=argo&logoColor=white)
 
+[⚡ Quick start](#quick-start) ·
+[🧭 Pick your path](#paths) ·
+[🏗️ How it works](#how) ·
+[🛡️ Security](#security) ·
+[☁️ AWS](#aws) ·
+[✅ Status](#verified)
+
+</div>
+
+---
+
+## 🎯 In one breath
+
+> You sign up, pick a profile, browse rows of movies and shows, search, add to **My List**, watch the **real trailer**,
+> and pick up **where you left off**. Behind it: a pipeline that **refuses to ship** anything with a leaked secret,
+> a serious CVE or an unsigned image.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🍿 The app
+
+- 👤 Accounts with up to **5 profiles**
+- 🧒 **Kids profiles**, filtered **on the server**
+- ⭐ My List · Continue watching · Like/Dislike
+- 🎯 **"Picked for you"** recommendations
+- ▶️ Real trailers, progress saved every 10 s
+- 🔟 Top 10 row, shareable links, mobile menu
+
+</td>
+<td width="50%" valign="top">
+
+### ⚙️ The platform around it
+
+- 🐳 Hardened containers (non-root, read-only)
+- 🔍 Jenkins: tests + **8 scanners**, blocks bad releases
+- ✍️ **SBOM + Cosign** signature on every image
+- 🚦 **Kyverno** rejects unsigned images in Kubernetes
+- 🏗️ **Terraform**: EC2 *or* EKS on AWS
+- 🔄 **ArgoCD** GitOps · 📈 Prometheus + Grafana
+
+</td>
+</tr>
+</table>
+
+> [!NOTE]
 > Movie data comes from [TMDB](https://www.themoviedb.org/). This product uses the TMDB API but is not endorsed or certified by TMDB.
 
-### App features
+---
 
-- **Accounts and profiles:** sign up and sign in, with up to 5 profiles per account
-- **Kids profiles:** every row, search and recommendation is filtered to family-safe titles. The filtering happens on the server, so the browser can't bypass it.
-- **My List, Continue watching** (with resume position), **Like/Dislike**, and **"Picked for you"** recommendations
-- **Real trailers:** the app saves your progress every 10 seconds and resumes where you stopped
-- **Top 10 row**, shareable title and search links, lazy-loaded rows, mobile menu
+<a id="quick-start"></a>
+
+## ⚡ Quick start (60 seconds)
+
+```bash
+cp .env.example .env          # set TMDB_API_KEY, and JWT_SECRET=$(openssl rand -hex 32)
+make up                       # build + start the whole stack with Docker Compose
+open http://localhost:8081    # sign up → create a Kids profile → browse
+```
+
+> [!TIP]
+> You need **Docker Desktop** running and a free **TMDB v3 API key** (themoviedb.org → Settings → API).
+> `.env` is ignored by Git. Never commit it.
 
 ---
 
-## 2. How it works
+<a id="paths"></a>
 
-### 2.1 The application
+## 🧭 Pick your path
+
+| | Where | How | Best for | Go |
+|:-:|---|---|---|:-:|
+| 1️⃣ | 💻 Laptop | `docker compose` | Trying the app fast | [▶](#p1) |
+| 2️⃣ | 💻 Laptop | Bash script, step by step | Learning what each container does | [▶](#p2) |
+| 3️⃣ | 💻 Laptop | Ansible playbook | The same steps as Ansible tasks | [▶](#p3) |
+| 4️⃣ | 💻 Laptop | minikube + Helm | Testing the real Kubernetes setup | [▶](#p4) |
+| 5️⃣ | ☁️ AWS | **EC2**: Terraform layers + golden AMIs | A classic VM deployment | [▶](#p5) |
+| 6️⃣ | ☁️ AWS | **EKS**: Terraform + Helm + ArgoCD + Jenkins | The full GitOps setup | [▶](#p6) |
+
+---
+
+<a id="how"></a>
+
+## 🏗️ How it works
+
+### The app
 
 ```mermaid
 flowchart LR
-  user((Viewer)) --> web[web<br/>nginx + React app]
-  web -- "/api" --> api[api<br/>Node.js / Express]
-  api --> pg[(PostgreSQL<br/>accounts, profiles,<br/>list, progress, ratings)]
-  api --> redis[(Redis<br/>TMDB cache)]
-  api --> tmdb[[TMDB API]]
-  prom[Prometheus] -- scrape /metrics --> api
-  prom --> graf[Grafana]
+  user((👤 Viewer)) --> web[🌐 web<br/>nginx + React]
+  web -- "/api" --> api[⚙️ api<br/>Node.js / Express]
+  api --> pg[(🐘 PostgreSQL<br/>accounts · profiles<br/>list · progress · ratings)]
+  api --> redis[(⚡ Redis<br/>TMDB cache)]
+  api --> tmdb[[🎞️ TMDB API]]
+  prom[📈 Prometheus] -- scrape /metrics --> api
+  prom --> graf[📊 Grafana]
 ```
 
-1. **The browser loads the React app** from nginx. That bundle contains no secrets and is identical for every environment.
-2. **Every data request goes to `/api`.** The browser never calls TMDB directly, so the TMDB key stays on the server.
-3. **The API** checks the login token (JWT), applies kids filtering, and fetches movie data from TMDB through an allow-list of endpoints.
-   It caches TMDB answers in **Redis** for 15 minutes, and falls back to memory if Redis is down.
-4. **PostgreSQL** stores accounts, profiles, My List, watch progress and ratings. The API creates the tables itself when it starts (migrations).
-5. **`/healthz`, `/readyz` and `/metrics`** tell load balancers and Prometheus whether the API is alive, is ready, and how it is performing.
+| Step | What happens | Why it matters |
+|:-:|---|---|
+| 1 | Browser loads the React app from nginx | The bundle has **no secrets** and is the same in every environment |
+| 2 | Every data call goes to `/api` | The browser never talks to TMDB, so **the key stays on the server** |
+| 3 | API checks the JWT, applies kids filtering, calls TMDB via an **allow-list** | Not an open proxy; kids can't bypass filtering |
+| 4 | TMDB answers cached in **Redis for 15 min** | Falls back to memory if Redis is down |
+| 5 | **PostgreSQL** stores accounts, profiles, lists, progress, ratings | Tables created by migrations at start-up |
+| 6 | `/healthz` · `/readyz` · `/metrics` | Load balancers and Prometheus know if it's alive, ready and fast |
 
-### 2.2 From `git push` to production
+### From `git push` to production
 
 ```mermaid
 flowchart LR
-  dev[git push] --> jenkins
-  subgraph jenkins[Jenkins pipeline]
+  dev([git push]) --> jenkins
+  subgraph jenkins[🔧 Jenkins pipeline]
     direction LR
-    a[Gitleaks] --> b[Lint + tests] --> c[SonarQube + gate] --> d[npm audit · Dependency-Check<br/>Trivy fs · Trivy IaC · Hadolint]
-    d --> e[Build images] --> f[Trivy image + SBOM] --> g[Push + Cosign sign/attest] --> h[Bump tag in Git]
+    a[🔑 Gitleaks] --> b[🧪 Lint + tests] --> c[📏 SonarQube + gate] --> d[🔍 npm audit · Dependency-Check<br/>Trivy fs · Trivy IaC · Hadolint]
+    d --> e[🐳 Build images] --> f[🔬 Trivy image + SBOM] --> g[✍️ Push + Cosign] --> h[📝 Bump tag in Git]
   end
-  h --> argo[ArgoCD] --> kyv{Kyverno<br/>signed? pinned? non-root?} --> eks[EKS]
-  eks --> zap[OWASP ZAP DAST]
+  h --> argo[🔄 ArgoCD] --> kyv{🚦 Kyverno<br/>signed? pinned? non-root?} --> eks[☸️ EKS]
+  eks --> zap[🕷️ OWASP ZAP DAST]
 ```
 
-Jenkins tests and scans every change. A main-branch build that passes is pushed, signed and recorded in Git, then ArgoCD deploys it.
-Kyverno re-checks the image when Kubernetes admits it, and OWASP ZAP attacks the live site. The stages are listed one by one in [section 7](#7-the-cicd-pipeline-stage-by-stage).
+<details>
+<summary><b>📋 Every pipeline stage and what fails it</b></summary>
 
-### 2.3 Ways to run it
+<br/>
 
-| # | Where | How | Use it for |
+| # | Stage | Tool | ❌ Fails the build when |
 |---|---|---|---|
-| 1 | Your laptop | `docker compose` (`make up`) | The quickest way to try the app |
-| 2 | Your laptop | Bash script, one step at a time | Learning what each container does |
-| 3 | Your laptop | Ansible playbook | The same steps as Ansible tasks |
-| 4 | Your laptop | minikube + Helm | Testing the real Kubernetes setup before AWS |
-| 5 | AWS | **EC2**: Terraform layers + golden AMIs + Auto Scaling | A classic VM deployment ([section 5](#5-deploy-to-aws-option-a-ec2-infra-dev)) |
-| 6 | AWS | **EKS**: Terraform + Helm + ArgoCD + Jenkins | The full DevSecOps GitOps setup ([section 6](#6-deploy-to-aws-option-b-eks--gitops-terraform)) |
+| 1 | Checkout | git | skips itself for CI's own `[skip ci]` commits (prevents loops) |
+| 2 | Secret scan | Gitleaks (default rules + a custom rule for passwords written into Terraform) | any credential is found in the repo history |
+| 3 | Build & unit test (parallel) | npm, node:test, Vitest | lint, typecheck or a test fails |
+| 4 | SAST | SonarQube | – |
+| 5 | Quality gate | SonarQube | the gate fails (bugs, vulnerabilities, coverage, duplication) |
+| 6 | SCA | npm audit + OWASP Dependency-Check | HIGH+ advisory / CVSS ≥ 9 |
+| 6 | Filesystem scan | Trivy fs | fixable HIGH/CRITICAL CVE or a leaked secret |
+| 6 | IaC scan | Trivy config | HIGH/CRITICAL misconfiguration in Terraform/Helm/Dockerfiles |
+| 6 | Dockerfile lint | Hadolint | Dockerfile best-practice warnings |
+| 7 | Build images | Docker | – |
+| 8 | Image scan + SBOM | Trivy image, Syft | fixable HIGH/CRITICAL CVE in the image |
+| 9 | Push & sign | Docker Hub, Cosign | – (signature + SBOM attestation pushed next to the image) |
+| 10 | GitOps | yq + git | – (ArgoCD deploys the committed tag) |
+| 11 | DAST | OWASP ZAP baseline | marks the build **unstable** (the release is already live) |
+| post | Reports + notify | HTML Publisher, Slack, email | – |
+
+When Kubernetes admits a pod, **Kyverno** re-checks that the image is signed, pinned and hardened, so even a manual `kubectl apply` can't bypass the pipeline.
+**GitHub Actions** (`.github/workflows/pr-checks.yml`) runs the fast checks on every pull request: tests, Gitleaks, Trivy, Hadolint and image scans.
+
+</details>
 
 ---
 
-## 3. What's in the repository
+## 🗂️ What's in the repo
+
+<details>
+<summary><b>Open the folder map</b></summary>
+
+<br/>
 
 ```
 ShowTime/
-├── backend/                  Node.js 22 API
+├── 🟢 backend/                 Node.js 22 API
 │   ├── src/
-│   │   ├── server.js         start-up: migrations, graceful shutdown
-│   │   ├── app.js            Express app: helmet, CORS, rate limits, probes, /metrics
-│   │   ├── config.js         settings from environment variables (refuses to start in prod without secrets)
-│   │   ├── db.js, repo.js    Postgres pool, locked migrations, all SQL
-│   │   ├── cache.js          Redis cache with in-memory fallback
-│   │   ├── metrics.js        Prometheus metrics
-│   │   ├── services/tmdb.js  allow-listed TMDB client + kids filtering
-│   │   ├── routes/           auth, catalog, profiles (list, progress, ratings, recommendations)
-│   │   └── migrations/       SQL schema
-│   ├── test/                 API tests (node:test + supertest, no database needed)
-│   └── Dockerfile            multi-stage, non-root, tini
-├── frontend/                 React 18 + TypeScript + Vite + MUI + React Query
-│   ├── src/pages/            Login, Profiles, Browse, MyList, Search, Watch
-│   ├── src/components/       Hero, rows, title cards, detail dialog, header
-│   ├── nginx/                nginx config with CSP and an /api proxy
-│   └── Dockerfile            builds with Node, serves with unprivileged nginx
-├── docker-compose.yml        the whole stack locally (way 1)
-├── scripts/
-│   ├── manual-run.sh         the same stack with plain docker commands, step by step (way 2)
-│   └── minikube.sh           local Kubernetes (way 4)
-├── ansible/                  playbooks to run the stack locally with Ansible (way 3)
-├── infra-dev/                AWS EC2 environment: 12 Terraform layers + AMI-baking Ansible (way 5)
-├── terraform/                AWS EKS environment: VPC, EKS, add-ons, optional RDS/ElastiCache (way 6)
-├── helm/showtime/            Helm chart (+ alert rules and Grafana dashboard in files/)
-├── argocd/                   AppProject + Application (GitOps)
-├── policies/kyverno/         admission policies
-├── monitoring/               Prometheus + Grafana provisioning for local runs
-├── loadtest/k6-smoke.js      load test with SLO thresholds
-├── Jenkinsfile               the full DevSecOps pipeline
-├── .github/workflows/        pull request checks on GitHub Actions
+│   │   ├── server.js           start-up: migrations, graceful shutdown
+│   │   ├── app.js              Express app: helmet, CORS, rate limits, probes, /metrics
+│   │   ├── config.js           settings from env vars (refuses to start in prod without secrets)
+│   │   ├── db.js, repo.js      Postgres pool, locked migrations, all SQL
+│   │   ├── cache.js            Redis cache with in-memory fallback
+│   │   ├── metrics.js          Prometheus metrics
+│   │   ├── services/tmdb.js    allow-listed TMDB client + kids filtering
+│   │   ├── routes/             auth, catalog, profiles (list, progress, ratings, recommendations)
+│   │   └── migrations/         SQL schema
+│   ├── test/                   API tests (node:test + supertest, no database needed)
+│   └── Dockerfile              multi-stage, non-root, tini
+├── 🔵 frontend/                React 18 + TypeScript + Vite + MUI + React Query
+│   ├── src/pages/              Login, Profiles, Browse, MyList, Search, Watch
+│   ├── src/components/         Hero, rows, title cards, detail dialog, header
+│   ├── nginx/                  nginx config with CSP and an /api proxy
+│   └── Dockerfile              builds with Node, serves with unprivileged nginx
+├── 🐳 docker-compose.yml       whole stack locally (path 1)
+├── 📜 scripts/
+│   ├── manual-run.sh           same stack, plain docker, step by step (path 2)
+│   └── minikube.sh             local Kubernetes (path 4)
+├── 🅰️ ansible/                 run the stack locally with Ansible (path 3)
+├── ☁️ infra-dev/               AWS EC2: 12 Terraform layers + AMI-baking Ansible (path 5)
+├── ☸️ terraform/               AWS EKS: VPC, EKS, add-ons, optional RDS/ElastiCache (path 6)
+├── ⛵ helm/showtime/           Helm chart (+ alert rules and Grafana dashboard in files/)
+├── 🔄 argocd/                  AppProject + Application (GitOps)
+├── 🚦 policies/kyverno/        admission policies
+├── 📈 monitoring/              Prometheus + Grafana for local runs
+├── 🏋️ loadtest/k6-smoke.js     load test with SLO thresholds
+├── 🔧 Jenkinsfile              the full DevSecOps pipeline
+├── 🤖 .github/workflows/       pull request checks
 ├── sonar-project.properties, .gitleaks.toml, .trivyignore, .hadolint.yaml
-└── Makefile                  shortcuts (make help)
+└── Makefile                    shortcuts (make help)
 ```
+
+</details>
 
 ---
 
-## 4. Run it on your laptop
+## 💻 Run it on your laptop
 
-### 4.0 One-time setup (all local options)
+> [!IMPORTANT]
+> **Once for every local path:** start Docker Desktop, then `cp .env.example .env` and set `TMDB_API_KEY` and `JWT_SECRET` (`openssl rand -hex 32`).
 
-1. Install and start **Docker Desktop**.
-2. Get a free **TMDB API key**: themoviedb.org → Settings → API → "API Key (v3)".
-3. Create your settings file:
+<a id="p1"></a>
 
-   ```bash
-   cp .env.example .env
-   # edit .env: set TMDB_API_KEY, and JWT_SECRET to the output of: openssl rand -hex 32
-   ```
-
-`.env` is ignored by Git. Never commit it.
-
-### 4.1 Docker Compose (quickest)
+### 1️⃣ Docker Compose
 
 ```bash
-make up                           # docker compose up -d --build
-open http://localhost:8081        # sign up, create a Kids profile, browse
-make logs                         # follow the API logs
-make monitoring                   # adds Prometheus :9090 and Grafana :3000 (admin / GRAFANA_ADMIN_PASSWORD)
-make loadtest                     # k6 load test against the local stack
-make down                         # stop everything and delete the local data
+make up             # docker compose up -d --build   →  http://localhost:8081
+make logs           # follow the API logs
+make monitoring     # + Prometheus :9090 and Grafana :3000 (admin / GRAFANA_ADMIN_PASSWORD)
+make loadtest       # k6 load test against the local stack
+make down           # stop everything and delete local data
 ```
 
-### 4.2 Bash script, step by step
+<a id="p2"></a>
 
-`scripts/manual-run.sh` does what Compose does, but with plain `docker` commands. Before each step it says what will
-happen and waits for you to press Enter, then prints the exact command it runs (with secrets hidden).
+### 2️⃣ Bash script, step by step
+
+`scripts/manual-run.sh` does what Compose does with plain `docker` commands. Before each step it explains what's next, waits for **Enter**, and prints the exact command (secrets hidden).
 
 ```bash
-./scripts/manual-run.sh up        # pauses before each step
-./scripts/manual-run.sh up -y     # no pauses
+./scripts/manual-run.sh up        # pauses before each step   (up -y: no pauses)
 ./scripts/manual-run.sh status    # list the containers
 ./scripts/manual-run.sh logs      # follow the API logs
-./scripts/manual-run.sh down      # remove the containers, keep the database
+./scripts/manual-run.sh down      # remove containers, keep the database
 ./scripts/manual-run.sh wipe      # also delete the database
 ```
 
-The steps are:
-1. Check Docker
-2. Load and check `.env`
-3. Check that ports 4000 and 8081 are free
-4. Create a network
-5. Create a database volume
-6. Start PostgreSQL and wait until it's ready
-7. Start Redis and wait until it's ready
-8. Build the API image
-9. Start the API and wait for `/readyz`
-10. Build the web image
-11. Start the web container
-12. Smoke test
+<details>
+<summary>The 12 steps it walks through</summary>
 
-Then open **http://localhost:8081**.
+<br/>
 
-### 4.3 Ansible
+`Check Docker` → `Load .env` → `Ports 4000 & 8081 free?` → `Network` → `DB volume` → `PostgreSQL (wait ready)` → `Redis (wait ready)` → `Build API` → `Start API (wait /readyz)` → `Build web` → `Start web` → `Smoke test`
 
-`ansible/run.yml` runs the same 12 steps with Ansible's Docker modules. It is safe to run again: a second run updates what's already there.
+</details>
+
+<a id="p3"></a>
+
+### 3️⃣ Ansible
+
+`ansible/run.yml` runs the same 12 steps with Ansible's Docker modules. It's safe to run again: a second run updates what's already there.
 
 ```bash
 cd ansible
 ansible-galaxy collection install -r requirements.yml   # once
-ansible-playbook run.yml                                # run every step
-ansible-playbook run.yml --step                         # ask before each step
-ansible-playbook stop.yml                               # stop (keeps the database)
+ansible-playbook run.yml                                # every step   (--step: ask before each)
+ansible-playbook stop.yml                               # stop, keep the database
 ansible-playbook stop.yml -e wipe=true                  # stop and delete the database
 ```
 
-Options 4.2 and 4.3 use the same container names, so either one can stop what the other started.
-Don't run them at the same time as `make up`, because they all use port 8081.
+> [!WARNING]
+> Paths 2 and 3 share container names, so either can stop what the other started. Don't run them alongside `make up`: all three use port **8081**.
 
-### 4.4 Kubernetes on your laptop (minikube)
+<a id="p4"></a>
 
-This tests the real Helm chart before AWS: probes, Ingress, NetworkPolicies enforced by Calico, and non-root pods.
-You also need `brew install minikube kubectl helm`.
+### 4️⃣ minikube + Helm
+
+Tests the real Helm chart before AWS: probes, Ingress, NetworkPolicies enforced by Calico, non-root pods. Needs `brew install minikube kubectl helm`.
 
 ```bash
-make mk-up                          # minikube (profile "showtime") + ingress + metrics-server, builds images, helm install
-MONITORING=1 make mk-up             # same, plus kube-prometheus-stack with the ServiceMonitor, alerts and dashboard
+make mk-up                     # minikube (profile "showtime") + ingress + metrics-server, build, helm install
+MONITORING=1 make mk-up        # + kube-prometheus-stack with ServiceMonitor, alerts and dashboard
 
-# Open it through the ingress:
 echo "127.0.0.1 showtime.local" | sudo tee -a /etc/hosts   # once
 minikube -p showtime tunnel                                # keep running in another terminal
 open http://showtime.local
-make mk-test                        # smoke test: web, register (Postgres), catalog (TMDB + Redis)
+make mk-test                   # smoke test: web, register (Postgres), catalog (TMDB + Redis)
 
-# Or without the ingress:
-make mk-open                        # http://localhost:8082
-
-make mk-deploy                      # after code changes: rebuild images + rolling restart
+make mk-open                   # no ingress: http://localhost:8082
+make mk-deploy                 # after code changes: rebuild + rolling restart
 make mk-status | mk-down | mk-destroy
 ```
 
-Local overrides live in `helm/showtime/values-minikube.yaml`: local images with `pullPolicy: Never`, 1 replica, no HPA/PDB, and the host `showtime.local`.
-Kyverno isn't installed locally, because it would reject the unsigned dev images.
+<sub>Overrides live in `helm/showtime/values-minikube.yaml` (local images with `pullPolicy: Never`, 1 replica, no HPA/PDB, host `showtime.local`). Kyverno isn't installed locally because it would reject unsigned dev images.</sub>
 
-### 4.5 Live-reload development
+### 🔁 Live-reload development
 
-Run only Postgres and Redis in Docker, then run `npm run dev` in `backend/` (port 4000) and in `frontend/` (port 5173, which forwards `/api` to the backend).
+Run only Postgres and Redis in Docker, then `npm run dev` in `backend/` (port 4000) and `frontend/` (port 5173, forwards `/api` to the backend).
 
 ```bash
 make test      # unit tests for API and web
 make lint      # lint and typecheck
-make scan      # the same Gitleaks + Trivy scans as CI
+make scan      # same Gitleaks + Trivy scans as CI
 ```
 
-### API overview
+<details>
+<summary><b>🔌 API overview</b></summary>
+
+<br/>
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -246,29 +326,45 @@ make scan      # the same Gitleaks + Trivy scans as CI
 | GET | `/api/profiles/:id/recommendations` | "Picked for you" |
 | GET | `/healthz`, `/readyz`, `/metrics` | Probes and Prometheus (not exposed through the ingress) |
 
+</details>
+
 ---
 
-## 5. Deploy to AWS, option A: EC2 (`infra-dev/`)
+<a id="aws"></a>
 
-A classic three-tier VM setup, built in **12 Terraform layers** in the same style as `expense-infra-dev`.
-Each layer has its own remote state, and layers pass IDs to each other through **SSM Parameter Store**.
+## ☁️ Deploy to AWS
 
+|  | 5️⃣ EC2 (`infra-dev/`) | 6️⃣ EKS (`terraform/`) |
+|---|---|---|
+| **Style** | Classic three-tier VMs | Kubernetes + GitOps |
+| **Compute** | Golden AMIs in Auto Scaling Groups | EKS with 2 Spot t3.medium nodes |
+| **Deploys by** | Baking a new AMI → rolling refresh | Jenkins bumps a tag → ArgoCD syncs |
+| **Admin access** | OpenVPN + bastion, SSM Session Manager | `kubectl` from allowed CIDRs |
+| **Rough cost** | ≈ $160 / month | ≈ $5–6 / day |
+| **Tear down** | `cd infra-dev && ./infra.sh destroy` | delete the ArgoCD app, then `terraform destroy` |
+
+<a id="p5"></a>
+
+### 5️⃣ EC2 (`infra-dev/`)
+
+**12 Terraform layers**, each with its own remote state, passing IDs to each other through **SSM Parameter Store**.
+
+```mermaid
+flowchart LR
+  u((👤 user)) -- HTTPS --> cf[☁️ CloudFront] --> walb[⚖️ public web ALB] --> fe[🌐 frontend ASG<br/>nginx + React]
+  fe --> aalb[⚖️ internal app ALB] --> be[⚙️ backend ASG<br/>Node API]
+  be --> rds[(🐘 RDS PostgreSQL 17)]
+  be --> ec[(⚡ ElastiCache Redis)]
+  admin((🧑‍💻 admin)) -. OpenVPN + bastion .-> be
 ```
- user ─HTTPS─► CloudFront ─► public web ALB ─► frontend ASG (nginx + React) ─► internal app ALB ─► backend ASG (Node API)
-                                                                                                     │            │
-                                                                                         RDS PostgreSQL 17   ElastiCache Redis
- admin access: OpenVPN + bastion
-```
 
-**How it's built:**
-1. **Network first:** VPC, subnets, NAT gateways, security groups, bastion and VPN (layers `00`–`30`).
-2. **Data stores:** RDS PostgreSQL and ElastiCache Redis (`40`, `45`). Their connection strings are saved in SSM.
-3. **Golden AMIs:** for the backend and frontend, Terraform starts a temporary server and logs in to it with an SSH key (never a password). `ansible-pull` then installs the app on it from this repo (`infra-dev/ansible`) and turns off SSH password logins, and Terraform stops the server and turns it into an AMI (`60`, `90`).
-4. **Auto Scaling Groups** run that AMI behind the load balancers. They scale on CPU, and a new AMI replaces the servers one by one.
-5. **No secrets in AMIs:** each backend server reads its settings from SSM when it starts, using its IAM role. The settings are the database URL, the JWT secret and the TMDB key.
-6. **HTTPS:** an ACM wildcard certificate covers the public ALB and CloudFront (`70`, `80`, `100`).
-
-**How to run it:**
+| Layers | What they build |
+|---|---|
+| `00`–`30` | 🌐 VPC, subnets, NAT gateways, security groups, bastion, OpenVPN |
+| `40`, `45` | 🗄️ RDS PostgreSQL and ElastiCache Redis; connection strings saved in SSM |
+| `50` | ⚖️ Internal app load balancer |
+| `60`, `90` | 🔥 **Golden AMIs**: a temporary server, reached by **SSH key** (never a password), is configured by `ansible-pull`, has SSH password logins turned off, then is stopped and captured as an AMI. Auto Scaling Groups run it and scale on CPU |
+| `70`, `80`, `100` | 🔒 ACM wildcard certificate, public HTTPS load balancer, CloudFront |
 
 ```bash
 cd infra-dev
@@ -276,36 +372,40 @@ export TF_VAR_tmdb_api_key=<your TMDB key>
 ./infra.sh apply 00-vpc 10-sg 20-bastion 30-vpn     # then connect to the VPN
 ./infra.sh apply 40-rds 45-elasticache 50-app-alb 60-backend 70-acm 80-web-alb 90-frontend 100-cdn
 # → https://showtime-dev.parthudevops.space   and   https://showtime-cdn.parthudevops.space
-./infra.sh destroy                                   # remove everything (≈ $160/month while it runs)
+./infra.sh destroy                                   # remove everything
 ```
 
-Before you apply, check four things:
-- this repo is pushed to GitHub (the bake servers pull from it)
-- you are on the VPN for `60-backend` and `90-frontend`
-- you have an SSH key with no passphrase for the bake login: `~/.ssh/id_ed25519` by default, or set `TF_VAR_bake_public_key_path` and `TF_VAR_bake_private_key_path`
-- the state bucket and lock table exist
+**Pre-flight checklist**
 
-All the details are in [infra-dev/README.md](infra-dev/README.md).
+- [ ] This repo is pushed to GitHub (the bake servers pull from it)
+- [ ] You're on the VPN for `60-backend` and `90-frontend`
+- [ ] You have an SSH key **without a passphrase** for the bake login: `~/.ssh/id_ed25519` by default, or set `TF_VAR_bake_public_key_path` and `TF_VAR_bake_private_key_path`
+- [ ] The state bucket and lock table exist
 
----
+📖 Full runbook: [infra-dev/README.md](infra-dev/README.md)
 
-## 6. Deploy to AWS, option B: EKS + GitOps (`terraform/`)
+<a id="p6"></a>
 
-### 6.1 Infrastructure (Terraform)
+### 6️⃣ EKS + GitOps (`terraform/`)
+
+```mermaid
+flowchart LR
+  t[🏗️ terraform apply<br/>VPC · EKS · add-ons] --> s[🔑 secrets + Kyverno policies] --> g[🔄 ArgoCD app] --> j[🔧 Jenkins on main] --> live([🚀 zero-downtime rollouts])
+```
+
+**Step 1 · Infrastructure** (~20 min: VPC, EKS, ingress-nginx, Prometheus/Grafana, ArgoCD, Kyverno)
 
 ```bash
 cd terraform
 cp terraform.tfvars.example terraform.tfvars    # set your IP in cluster_admin_cidrs
-terraform init && terraform apply               # ~20 min: VPC, EKS, ingress-nginx, Prometheus/Grafana, ArgoCD, Kyverno
+terraform init && terraform apply
 $(terraform output -raw configure_kubectl)      # point kubectl at the cluster
 ```
 
-Set `enable_managed_data = true` to get RDS PostgreSQL and ElastiCache instead of databases inside the cluster.
-If you do, also:
-- set `postgresql.enabled=false` and `redis.enabled=false` in the Helm values
-- use `terraform output database_url` and `terraform output redis_url` in the secret
+> [!TIP]
+> Set `enable_managed_data = true` for RDS + ElastiCache instead of in-cluster databases. Then set `postgresql.enabled=false` and `redis.enabled=false` in the Helm values, and use `terraform output database_url` / `redis_url` in the secret.
 
-### 6.2 Secrets and policies
+**Step 2 · Secrets and policies**
 
 ```bash
 export TMDB_API_KEY=... JWT_SECRET=$(openssl rand -hex 32)
@@ -315,32 +415,24 @@ make k8s-secret
 kubectl apply -f policies/kyverno/      # paste your cosign.pub into the signature policy first
 ```
 
+> [!CAUTION]
 > Change `postgresql.password` in `values.yaml` (and in `DATABASE_URL`) before any real use. For production, manage secrets with External Secrets + AWS Secrets Manager.
 
-### 6.3 GitOps
-
-Replace `YOUR_GITHUB_USER`, `YOUR_DOCKERHUB_USER` and the hostname in:
-- `argocd/*.yaml`
-- `helm/showtime/values.yaml`
-- `Jenkinsfile`
-- the Kyverno policy
-
-Then run:
+**Step 3 · GitOps.** Replace `YOUR_GITHUB_USER`, `YOUR_DOCKERHUB_USER` and the hostname in `argocd/*.yaml`, `helm/showtime/values.yaml`, `Jenkinsfile` and the Kyverno policy, then:
 
 ```bash
 kubectl apply -f argocd/project.yaml -f argocd/application.yaml
 kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
 ```
 
-From now on, every green Jenkins build on `main` commits the new image tag, and ArgoCD rolls it out with zero downtime.
+From then on, every green Jenkins build on `main` commits the new image tag and ArgoCD rolls it out with zero downtime.
 
-### 6.4 Jenkins setup
+<details>
+<summary><b>Step 4 · 🔧 Jenkins setup</b></summary>
 
-Use a Jenkins agent with Docker and git, and install these plugins:
-- Pipeline, Git, NodeJS, SonarQube Scanner
-- OWASP Dependency-Check, Credentials Binding
-- Email Extension, Slack Notification, HTML Publisher
-- Workspace Cleanup, Timestamper
+<br/>
+
+Use an agent with Docker and git. Plugins: Pipeline, Git, NodeJS, SonarQube Scanner, OWASP Dependency-Check, Credentials Binding, Email Extension, Slack Notification, HTML Publisher, Workspace Cleanup, Timestamper.
 
 | Configure | Name/ID |
 |---|---|
@@ -354,140 +446,125 @@ Use a Jenkins agent with Docker and git, and install these plugins:
 | Credentials: secret file `cosign.key` | `cosign-key` |
 | Credentials: secret text cosign password | `cosign-password` |
 
-Generate the signing key once:
+Generate the signing key once, keep `cosign.key` in Jenkins only, and put `cosign.pub` in the Kyverno policy:
 
 ```bash
 docker run --rm -it -v "$PWD":/k -w /k gcr.io/projectsigstore/cosign:v2.4.3 generate-key-pair
 ```
 
-Keep `cosign.key` in Jenkins only. `cosign.pub` goes into the Kyverno policy.
+Create a **Multibranch Pipeline** on your repo: **pull requests** run tests and scans; **`main`** also pushes, signs, deploys and runs DAST.
 
-Create a **Multibranch Pipeline** that points at your repo:
-- **Pull requests** run the tests and scans.
-- **`main`** also pushes, signs, deploys and runs DAST.
+</details>
 
----
-
-## 7. The CI/CD pipeline, stage by stage
-
-| # | Stage | Tool | Fails the build when |
-|---|---|---|---|
-| 1 | Checkout | git | skips itself for CI's own `[skip ci]` commits (prevents loops) |
-| 2 | Secret scan | Gitleaks (default rules + a custom rule for passwords written into Terraform) | any credential is found in the repo history |
-| 3 | Build & unit test (parallel) | npm, node:test, Vitest | lint, typecheck or a test fails |
-| 4 | SAST | SonarQube | – |
-| 5 | Quality gate | SonarQube | the gate fails (bugs, vulnerabilities, coverage, duplication) |
-| 6 | SCA | npm audit + OWASP Dependency-Check | HIGH+ advisory / CVSS ≥ 9 |
-| 6 | Filesystem scan | Trivy fs | fixable HIGH/CRITICAL CVE or a leaked secret |
-| 6 | IaC scan | Trivy config | HIGH/CRITICAL misconfiguration in Terraform/Helm/Dockerfiles |
-| 6 | Dockerfile lint | Hadolint | Dockerfile best-practice warnings |
-| 7 | Build images | Docker | – |
-| 8 | Image scan + SBOM | Trivy image, Syft | fixable HIGH/CRITICAL CVE in the image |
-| 9 | Push & sign | Docker Hub, Cosign | – (the signature + SBOM attestation are pushed next to the image) |
-| 10 | GitOps | yq + git | – (ArgoCD deploys the committed tag) |
-| 11 | DAST | OWASP ZAP baseline | marks the build **unstable** (the release is already live) |
-| post | Reports + notify | HTML Publisher, Slack, email | – |
-
-When Kubernetes admits a pod, **Kyverno** re-checks that the image is signed, pinned and hardened. Even a manual `kubectl apply` can't bypass the pipeline.
-GitHub Actions (`.github/workflows/pr-checks.yml`) runs the fast checks on every pull request: tests, Gitleaks, Trivy, Hadolint and image scans.
+> [!NOTE]
+> On EKS, delete the ArgoCD application **before** `terraform destroy`. That removes the app's load balancers before Terraform deletes the network.
 
 ---
 
-## 8. Security design notes
+<a id="security"></a>
 
-- **No client-side secrets.** The app bundle is identical for every environment, and the TMDB key never leaves the API.
-- **Not an open proxy.** The catalog accepts only known media types, categories and numeric ids, and requires login. This protects your TMDB quota.
-- **Authorisation.** Every profile route checks that the profile belongs to the caller's account. A foreign `X-Profile-Id` returns 403.
-- **Login hardening:**
-  - bcrypt (cost 12)
-  - logins for unknown emails take the same time as for real ones, so attackers can't find out which emails have accounts
-  - rate-limited login and signup routes
-  - JWTs pinned to HS256
-  - the API won't start in production without `JWT_SECRET`
-- **Correct client IPs behind proxies.** `TRUST_PROXY` tells the API how many proxies sit in front of it (1 on Kubernetes, 2 on EC2), so rate limits apply per user and not per proxy.
-- **Input validation.** Every request body is validated with zod. Image paths are regex-checked, which blocks path traversal.
-- **Logs.** The `Authorization` header is removed from logs.
-- **Kubernetes:**
-  - restricted Pod Security settings
-  - no service-account tokens mounted
-  - default-deny NetworkPolicies
-  - `/metrics` reachable only from the monitoring namespace
-- **AWS (EKS):** KMS-encrypted secrets, control-plane audit logs, IMDSv2 with hop limit 1, encrypted volumes, VPC flow logs, and private subnets for nodes and databases.
-- **AWS (EC2):**
-  - app servers in private subnets
-  - security groups that allow only the next hop
-  - generated passwords stored in SSM
-  - no SSH passwords: the AMI bake logs in with an SSH key, the baked AMIs reject password and root logins, and you reach servers with `aws ssm start-session`
-  - TLS to RDS with certificate verification
-  - IMDSv2
-  - a hardened systemd service
+## 🛡️ Security at a glance
 
-## 9. Compared with the tutorial project it started from
+| Layer | 🔒 What protects it |
+|---|---|
+| 🌐 **Browser** | No client-side secrets; same bundle everywhere; strict **Content-Security-Policy** |
+| 🎞️ **TMDB proxy** | Only known media types, categories and numeric ids, login required, so it's **not an open proxy** and your quota is safe |
+| 👤 **Authorisation** | Every profile route checks ownership; a foreign `X-Profile-Id` gets **403** |
+| 🔑 **Login** | bcrypt (cost 12) · constant-time response for unknown emails · rate-limited login/signup · JWT pinned to HS256 · API won't start in prod without `JWT_SECRET` |
+| 🧭 **Client IPs** | `TRUST_PROXY` sets proxy hops (1 on Kubernetes, 2 on EC2), so rate limits apply per user, not per proxy |
+| 🧾 **Input** | Every body validated with **zod**; image paths regex-checked (blocks path traversal) |
+| 📜 **Logs** | `Authorization` header stripped |
+| ☸️ **Kubernetes** | Restricted Pod Security · no service-account tokens · default-deny NetworkPolicies · `/metrics` only from monitoring · **Kyverno** blocks `:latest`, root and unsigned images |
+| ☁️ **AWS EKS** | KMS-encrypted secrets · control-plane audit logs · IMDSv2 hop limit 1 · encrypted volumes · VPC flow logs · private subnets |
+| 🖥️ **AWS EC2** | Private subnets · next-hop-only security groups · generated passwords in SSM · **no SSH passwords** (key-based bake, AMIs reject password and root logins, access via `aws ssm start-session`) · verified TLS to RDS · IMDSv2 · hardened systemd unit |
+| 🔁 **Repo & CI** | Gitleaks over full history, including a custom rule for passwords written into Terraform |
 
-ShowTime was inspired by the popular "Netflix clone DevSecOps" tutorial, but it was rebuilt from scratch with its own design.
+---
 
-| Area | Tutorial project | ShowTime |
+## 🔄 Before → after
+
+ShowTime was inspired by the popular "Netflix clone DevSecOps" tutorial, then **rebuilt from scratch** with its own design.
+
+<details>
+<summary><b>See the full comparison (20 areas)</b></summary>
+
+<br/>
+
+| Area | 😐 Tutorial project | 🚀 ShowTime |
 |---|---|---|
-| **Architecture** | Frontend only; the browser calls TMDB directly | React frontend + Node.js API + PostgreSQL + Redis |
-| **API key safety** | TMDB key baked into the JS bundle; a real key committed in `.env` | Key lives only on the server, which calls TMDB through an allow-list. No secrets in Git or images |
-| **Users** | None | Sign up and sign in (bcrypt + JWT), up to 5 **profiles per account** |
+| **Architecture** | Frontend only; browser calls TMDB directly | React + Node.js API + PostgreSQL + Redis |
+| **API key safety** | Key baked into the JS bundle; real key committed in `.env` | Key only on the server, behind an allow-list. No secrets in Git or images |
+| **Users** | None | Sign up/in (bcrypt + JWT), up to 5 **profiles** |
 | **Kids mode** | None | **Kids profiles**, filtered on the server |
 | **Personal features** | None | **My List**, **Continue watching**, **Like/Dislike**, **"Picked for you"** |
-| **Playback** | Hard-coded demo video | The title's real trailer, with saved progress and resume |
-| **Performance** | Every page load hits TMDB | Redis cache (15-minute TTL) with an in-memory fallback |
+| **Playback** | Hard-coded demo video | Real trailer with saved progress and resume |
+| **Performance** | Every page load hits TMDB | Redis cache (15-min TTL) + in-memory fallback |
 | **Runtime** | Node 16 (end of life) | Node 22 LTS, Express 5, React 18, Vite 6, MUI 6 |
-| **Containers** | Runs as root, no healthcheck | Non-root, read-only, all capabilities dropped, healthchecks, graceful shutdown |
-| **Web server** | Default nginx | Unprivileged nginx with a strict **Content-Security-Policy** |
-| **Tests** | None | API and frontend tests, with coverage sent to Sonar |
-| **Security gates** | Nothing fails the build | Sonar gate, Trivy, npm audit, Dependency-Check, Gitleaks and Hadolint all **fail the build** |
-| **Supply chain** | `:latest` tag | Immutable tags, **CycloneDX SBOM**, **Cosign signing** + attestation |
+| **Containers** | Root, no healthcheck | Non-root, read-only, all capabilities dropped, healthchecks, graceful shutdown |
+| **Web server** | Default nginx | Unprivileged nginx with strict **CSP** |
+| **Tests** | None | API + frontend tests, coverage to Sonar |
+| **Security gates** | Nothing fails the build | Sonar, Trivy, npm audit, Dependency-Check, Gitleaks, Hadolint **fail the build** |
+| **Supply chain** | `:latest` | Immutable tags, **CycloneDX SBOM**, **Cosign** signing + attestation |
 | **DAST** | – | **OWASP ZAP** against the live deployment |
 | **Deployment** | `docker run` + `kubectl apply` | **GitOps** with ArgoCD, or EC2 Auto Scaling with golden AMIs |
 | **Kubernetes** | 2 plain YAML files | **Helm chart** with probes, HPA, PDB, NetworkPolicies, Ingress |
-| **Policy enforcement** | – | **Kyverno** blocks `:latest`, root containers and **unsigned images** |
-| **Infrastructure** | Created by clicking in the console | **Terraform** for both EKS and EC2 |
-| **Monitoring** | Node exporter + an imported dashboard | App metrics, a custom Grafana dashboard, **alert rules** |
-| **Notifications** | Email | Slack + email with scan reports attached |
+| **Policy** | – | **Kyverno** blocks `:latest`, root and **unsigned images** |
+| **Infrastructure** | Clicked in the console | **Terraform** for EKS and EC2 |
+| **Monitoring** | Node exporter + imported dashboard | App metrics, custom Grafana dashboard, **alert rules** |
+| **Notifications** | Email | Slack + email with scan reports |
 | **Load testing** | – | **k6** with SLO thresholds |
-| **Local running** | Long manual README | Compose, a step-by-step script, Ansible, minikube, `Makefile` |
+| **Local running** | Long manual README | Compose, step-by-step script, Ansible, minikube, `Makefile` |
 
-## 10. What has been verified
+</details>
 
-**Checked while building this project:**
-- **API tests:** 14/14 pass. ESLint is clean.
-- **Frontend:** the TypeScript typecheck and production build pass, and the Vitest unit tests pass. These cover shared helpers only; there are no component tests.
-- **Docker Compose:** smoke-tested end to end: registration, profiles, My List, progress, readiness, metrics, CSP headers, and non-root containers. The TMDB screens weren't checked, because no real API key was available.
-- **Helm:** the chart lints, and all 22 rendered resources pass strict `kubeconform` validation against Kubernetes 1.32.
-- **Terraform:** `terraform validate` passes for `terraform/` and for all 12 layers of `infra-dev/` (re-checked for `60-backend` and `90-frontend` after the switch to SSH-key bakes).
-- **Gitleaks Terraform rule:** its pattern was tested against the old password file (caught) and the current tree (nothing found). Gitleaks itself hasn't been run with it yet.
-- **Ansible:**
-  - every playbook passes its syntax check
-  - the AMI templates render correctly
-  - the SSM settings loader was tested against a fake AWS CLI
-  - `ansible/run.yml` stops cleanly when Docker isn't running
+---
 
-**Not run yet:**
-- the Jenkinsfile and the GitHub Actions workflow
-- the k6 load test, the Kyverno policies and the ArgoCD manifests
-- `scripts/manual-run.sh` and `ansible/run.yml` end to end with Docker running
-- anything against a real AWS account, including the SSH-key bake and the SSH lock-down in the baked AMIs
+<a id="verified"></a>
 
-## 11. Cost and clean-up
+## ✅ What has been verified
 
-| Environment | Rough cost | Tear down |
+| Area | Status | Details |
+|---|:-:|---|
+| API tests | ✅ | 14/14 pass, ESLint clean |
+| Frontend | ✅ | Typecheck, production build and Vitest unit tests pass (shared helpers only; no component tests) |
+| Docker Compose | ✅ | End-to-end smoke test: registration, profiles, My List, progress, readiness, metrics, CSP, non-root. TMDB screens not checked (no real key) |
+| Helm | ✅ | Lints; all 22 rendered resources pass strict `kubeconform` against Kubernetes 1.32 |
+| Terraform | ✅ | `terraform validate` passes for `terraform/` and all 12 `infra-dev/` layers (re-checked for `60-backend` / `90-frontend` after the switch to SSH-key bakes) |
+| Ansible | ✅ | Playbook syntax checks, AMI templates render, SSM settings loader tested with a fake AWS CLI, `ansible/run.yml` stops cleanly without Docker |
+| Gitleaks Terraform rule | 🟡 | Pattern tested: catches the old password file, finds nothing in the current tree. Not yet run inside Gitleaks |
+| Jenkinsfile, GitHub Actions workflow | ⏳ | Not run yet |
+| k6 load test, Kyverno policies, ArgoCD manifests | ⏳ | Not run yet |
+| `manual-run.sh`, `ansible/run.yml` end to end | ⏳ | Not run with Docker up yet |
+| Real AWS account | ⏳ | Nothing applied yet, including the SSH-key bake and the SSH lock-down in baked AMIs |
+
+<sub>✅ verified · 🟡 partly verified · ⏳ not run yet</sub>
+
+---
+
+## 💸 Cost & clean-up
+
+| Environment | Rough cost | 🧹 Tear down |
 |---|---|---|
-| EC2 (`infra-dev/`) | ≈ $160/month, mostly the 2 NAT gateways and 2 ALBs | `cd infra-dev && ./infra.sh destroy` |
-| EKS (`terraform/`) | ≈ $5–6/day: control plane, 2 Spot t3.medium nodes, NAT gateway and NLB | `kubectl delete -f argocd/application.yaml && cd terraform && terraform destroy` |
+| EC2 (`infra-dev/`) | ≈ $160/month, mostly 2 NAT gateways + 2 ALBs | `cd infra-dev && ./infra.sh destroy` |
+| EKS (`terraform/`) | ≈ $5–6/day: control plane, 2 Spot t3.medium, NAT, NLB | `kubectl delete -f argocd/application.yaml && cd terraform && terraform destroy` |
 
-On EKS, delete the ArgoCD application first. That removes the app's load balancers before Terraform deletes the network.
+---
 
-## 12. Ideas for the next iteration
+## 🗺️ Next ideas
 
-- Profile PIN lock (stops kids switching to an adult profile)
-- Refresh tokens in httpOnly cookies
-- External Secrets Operator for secrets
-- Argo Rollouts canary releases gated on the Prometheus error rate
-- OpenTelemetry tracing (Tempo) and Loki for logs
-- Playwright end-to-end tests in CI
-- Multi-environment overlays (dev/stage/prod)
-- Velero backups
+- [ ] 🔢 Profile PIN lock (stops kids switching to an adult profile)
+- [ ] 🍪 Refresh tokens in httpOnly cookies
+- [ ] 🔐 External Secrets Operator
+- [ ] 🐤 Argo Rollouts canaries gated on Prometheus error rate
+- [ ] 🔭 OpenTelemetry tracing (Tempo) + Loki logs
+- [ ] 🎭 Playwright end-to-end tests in CI
+- [ ] 🌍 Multi-environment overlays (dev / stage / prod)
+- [ ] 💾 Velero backups
+
+<div align="center">
+
+<br/>
+
+**Built with ☕ and a lot of failing security gates.**
+
+</div>
