@@ -40,7 +40,7 @@ k8s-secret: ## Create the app secret in the cluster (reads TMDB_API_KEY, JWT_SEC
 	  --dry-run=client -o yaml | kubectl apply -f -
 
 loadtest: ## k6 load test against the local stack
-	docker run --rm -i --network host -e BASE_URL=http://localhost:8080 grafana/k6:0.57.0 run - < loadtest/k6-smoke.js
+	docker run --rm -i --network host -e BASE_URL=http://localhost:8081 grafana/k6:0.57.0 run - < loadtest/k6-smoke.js
 
 mk-up: ## Start minikube, build images and deploy the Helm chart (MONITORING=1 adds Prometheus/Grafana)
 	./scripts/minikube.sh up

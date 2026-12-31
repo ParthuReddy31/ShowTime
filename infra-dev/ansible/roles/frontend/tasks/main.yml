@@ -1,0 +1,75 @@
+# The Vite build needs more than the 1 GB a t3.micro has; add swap just for the build.
+- name: Create a 2 GB swap file for the build
+  ansible.builtin.shell: |
+    fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  args:
+    creates: /swapfile
+
+- name: Copy the frontend code from the repo
+  ansible.builtin.copy:
+    src: "{{ REPO_DIR }}/frontend/"
+    dest: /tmp/showtime-frontend/
+    mode: u=rwX,go=rX
+
+- name: Install build dependencies
+  ansible.builtin.command: npm ci --no-audit --no-fund
+  args:
+    chdir: /tmp/showtime-frontend
+  changed_when: true
+
+- name: Build the web app (typecheck + vite build)
+  ansible.builtin.command: npm run build
+  args:
+    chdir: /tmp/showtime-frontend
+  changed_when: true
+
+- name: Install nginx
+  ansible.builtin.dnf:
+    name: nginx
+    state: present
+
+- name: Remove the default web root
+  ansible.builtin.file:
+    path: /usr/share/nginx/html
+    state: absent
+
+- name: Publish the built app
+  ansible.builtin.copy:
+    src: /tmp/showtime-frontend/dist/
+    dest: /usr/share/nginx/html/
+    remote_src: true
+    mode: u=rwX,go=rX
+
+- name: Create the nginx snippets folder
+  ansible.builtin.file:
+    path: /etc/nginx/snippets
+    state: directory
+    mode: "0755"
+
+- name: Copy the security headers (same file the Docker image uses)
+  ansible.builtin.copy:
+    src: "{{ REPO_DIR }}/frontend/nginx/security-headers.conf"
+    dest: /etc/nginx/snippets/security-headers.conf
+    mode: "0644"
+  notify: Restart nginx
+
+- name: Configure nginx (static app + /api proxy to the app ALB)
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    mode: "0644"
+    validate: nginx -t -c %s
+  notify: Restart nginx
+
+- name: Enable and start nginx
+  ansible.builtin.systemd_service:
+    name: nginx
+    enabled: true
+    state: started
+
+- name: Remove the build folder and the swap file (keeps the AMI small)
+  ansible.builtin.shell: |
+    rm -rf /tmp/showtime-frontend
+    swapoff /swapfile && rm -f /swapfile
+  args:
+    removes: /swapfile

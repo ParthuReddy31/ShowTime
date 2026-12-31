@@ -1,0 +1,11 @@
+---
+# Bakes a golden AMI. Run by bake.sh on the temporary instance through ansible-pull:
+#   ansible-pull -U <repo> infra-dev/ansible/main.yml -e COMPONENT=backend -e ENVIRONMENT=dev -e DOMAIN_NAME=... -e VPC_CIDR=...
+- name: "Configure {{ COMPONENT }} server"
+  hosts: all
+  connection: local
+  become: true
+  vars_files:
+    - "variables-{{ ENVIRONMENT }}.yml"
+  roles:
+    - "{{ COMPONENT }}"

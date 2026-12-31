@@ -1,0 +1,27 @@
+[Unit]
+Description=ShowTime API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=showtime
+Group=showtime
+WorkingDirectory=/app
+Environment=NODE_ENV=production PORT=4000 NODE_EXTRA_CA_CERTS=/etc/showtime/rds-ca.pem
+# "+" runs the loader as root (it needs the instance role and writes the root-only env file).
+ExecStartPre=+/usr/local/bin/showtime-backend-env
+EnvironmentFile=-/run/showtime/backend.env
+ExecStart=/usr/bin/node src/server.js
+Restart=always
+RestartSec=5
+SyslogIdentifier=showtime-backend
+
+# Hardening: the API only needs to read /app and talk to the network.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

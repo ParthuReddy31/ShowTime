@@ -1,0 +1,82 @@
+- name: Create the showtime system user (runs the API)
+  ansible.builtin.user:
+    name: showtime
+    system: true
+    create_home: false
+    shell: /sbin/nologin
+
+- name: Remove any previous copy of the app
+  ansible.builtin.file:
+    path: /app
+    state: absent
+
+- name: Copy the backend code from the repo
+  ansible.builtin.copy:
+    src: "{{ REPO_DIR }}/backend/"
+    dest: /app/
+    owner: root
+    group: root
+    mode: u=rwX,go=rX
+
+- name: Install production dependencies
+  ansible.builtin.command: npm ci --omit=dev --no-audit --no-fund
+  args:
+    chdir: /app
+  changed_when: true
+
+- name: Check whether the AWS CLI is installed
+  ansible.builtin.command: bash -c "command -v aws"
+  register: aws_cli
+  changed_when: false
+  failed_when: false
+
+- name: Install AWS CLI v2 (used to load settings from SSM)
+  when: aws_cli.rc != 0
+  block:
+    - name: Download AWS CLI v2
+      ansible.builtin.get_url:
+        url: https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+        dest: /tmp/awscliv2.zip
+        mode: "0644"
+
+    - name: Unpack AWS CLI v2
+      ansible.builtin.unarchive:
+        src: /tmp/awscliv2.zip
+        dest: /tmp
+        remote_src: true
+
+    - name: Run the AWS CLI installer
+      ansible.builtin.command: /tmp/aws/install --update
+      changed_when: true
+
+- name: Create /etc/showtime
+  ansible.builtin.file:
+    path: /etc/showtime
+    state: directory
+    mode: "0755"
+
+- name: Download the RDS CA bundle (lets Node verify the database certificate)
+  ansible.builtin.get_url:
+    url: https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+    dest: /etc/showtime/rds-ca.pem
+    mode: "0644"
+
+- name: Install the script that loads settings from SSM at start-up
+  ansible.builtin.template:
+    src: load-settings.sh.j2
+    dest: /usr/local/bin/showtime-backend-env
+    mode: "0755"
+
+- name: Install the systemd service
+  ansible.builtin.template:
+    src: showtime-backend.service.j2
+    dest: /etc/systemd/system/showtime-backend.service
+    mode: "0644"
+
+# Enabled but not started: this instance becomes an AMI. Instances launched from it start the
+# service at boot with their own IAM role, which can read the settings.
+- name: Enable the service for the next boot
+  ansible.builtin.systemd_service:
+    name: showtime-backend
+    daemon_reload: true
+    enabled: true

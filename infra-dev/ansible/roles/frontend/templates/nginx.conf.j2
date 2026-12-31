@@ -1,0 +1,65 @@
+user nginx;
+worker_processes auto;
+error_log /var/log/nginx/error.log notice;
+pid /run/nginx.pid;
+include /usr/share/nginx/modules/*.conf;
+
+events {
+  worker_connections 1024;
+}
+
+http {
+  log_format main '$remote_addr - [$time_local] "$request" $status $body_bytes_sent "$http_user_agent" $request_time';
+  access_log /var/log/nginx/access.log main;
+
+  include /etc/nginx/mime.types;
+  default_type application/octet-stream;
+  sendfile on;
+  server_tokens off;
+
+  gzip on;
+  gzip_types text/css application/javascript application/json image/svg+xml;
+
+  # Real client IP: trust X-Forwarded-For only when it was added inside the VPC (by the web ALB).
+  set_real_ip_from {{ VPC_CIDR }};
+  real_ip_header X-Forwarded-For;
+  real_ip_recursive on;
+
+  # VPC DNS; re-resolves the app ALB because its IPs change.
+  resolver 169.254.169.253 valid=30s ipv6=off;
+
+  server {
+    listen 80 default_server;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    location = /nginx-health {
+      access_log off;
+      default_type text/plain;
+      return 200 "ok";
+    }
+
+    location /api/ {
+      set $backend "http://{{ BACKEND_HOST }}";
+      proxy_pass $backend;
+      proxy_http_version 1.1;
+      proxy_set_header Host {{ BACKEND_HOST }};
+      proxy_set_header X-Forwarded-For $remote_addr;
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_read_timeout 15s;
+    }
+
+    # Vite emits content-hashed filenames, so these can be cached forever.
+    location /assets/ {
+      include /etc/nginx/snippets/security-headers.conf;
+      add_header Cache-Control "public, max-age=31536000, immutable";
+      try_files $uri =404;
+    }
+
+    location / {
+      include /etc/nginx/snippets/security-headers.conf;
+      add_header Cache-Control "no-cache";
+      try_files $uri $uri/ /index.html;
+    }
+  }
+}

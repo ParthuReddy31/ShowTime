@@ -1,0 +1,7 @@
+PROJECT: showtime
+NODE_STREAM: "22"
+# The frontend's nginx forwards /api to the backend through the internal app ALB.
+BACKEND_HOST: "backend.app-{{ ENVIRONMENT }}.{{ DOMAIN_NAME }}"
+# The backend loads every SSM parameter under this path as environment variables at start-up.
+PARAM_PREFIX: "/{{ PROJECT }}/{{ ENVIRONMENT }}/backend/"
+REPO_DIR: "{{ playbook_dir }}/../.."

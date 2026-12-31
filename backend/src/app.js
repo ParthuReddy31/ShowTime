@@ -13,7 +13,7 @@ export function createApp(deps) {
   const app = express();
 
   app.disable('x-powered-by');
-  app.set('trust proxy', 1); // behind ingress / nginx; needed for correct client IPs in rate limiting
+  app.set('trust proxy', config.trustProxy ?? 1); // proxies in front of us; needed for correct client IPs in rate limiting
   app.use(helmet());
   app.use(cors({ origin: config.corsOrigins, credentials: false }));
   app.use(express.json({ limit: '16kb' }));

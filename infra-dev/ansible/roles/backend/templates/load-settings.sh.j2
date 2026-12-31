@@ -1,0 +1,36 @@
+#!/bin/bash
+# Writes every SSM parameter under {{ PARAM_PREFIX }} to /run/showtime/backend.env as NAME=value.
+# Runs as root before the API starts (ExecStartPre); the file lives in memory and is readable by root only.
+set -euo pipefail
+PREFIX="{{ PARAM_PREFIX }}"
+OUT=/run/showtime/backend.env
+
+TOKEN=$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 300')
+REGION=$(curl -fsS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/placement/region)
+
+mkdir -p /run/showtime
+chmod 700 /run/showtime
+umask 077
+tmp=$(mktemp /run/showtime/env.XXXXXX)
+trap 'rm -f "$tmp"' EXIT
+
+for attempt in 1 2 3 4 5; do
+  if aws ssm get-parameters-by-path --region "$REGION" --path "$PREFIX" --with-decryption \
+       --query 'Parameters[].[Name,Value]' --output text > "$tmp.raw"; then
+    break
+  fi
+  echo "SSM not reachable yet (attempt $attempt), retrying" >&2
+  sleep $((attempt * 3))
+done
+
+while IFS=$'\t' read -r name value; do
+  [[ -n $name ]] && printf '%s=%s\n' "${name##*/}" "$value"
+done < "$tmp.raw" > "$tmp"
+rm -f "$tmp.raw"
+
+for required in DATABASE_URL JWT_SECRET TMDB_API_KEY; do
+  grep -q "^$required=" "$tmp" || { echo "Missing $PREFIX$required in SSM" >&2; exit 1; }
+done
+mv "$tmp" "$OUT"
+trap - EXIT
+echo "Loaded $(grep -c . "$OUT") settings from $PREFIX"

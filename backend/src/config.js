@@ -13,6 +13,8 @@ export function loadConfig() {
   return {
     env,
     port: Number(process.env.PORT ?? 4000),
+    // Number of proxies in front of the API (ingress = 1; nginx + ALB on EC2 = 2). Used for client IPs in rate limiting.
+    trustProxy: Number(process.env.TRUST_PROXY ?? 1),
     logLevel: process.env.LOG_LEVEL ?? (isProd ? 'info' : 'debug'),
     // Refuse to boot in production with the dev placeholder secret.
     jwtSecret: isProd ? required('JWT_SECRET') : (process.env.JWT_SECRET ?? 'dev-only-insecure-secret'),
