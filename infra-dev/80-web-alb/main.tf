@@ -1,7 +1,7 @@
 # Public ALB: the entry point for users, HTTPS only.
 module "alb" {
   source  = "terraform-aws-modules/alb/aws"
-  version = "~> 9.13"
+  version = "~> 10.5"
 
   name                       = "${var.project_name}-${var.environment}-web-alb"
   internal                   = false
