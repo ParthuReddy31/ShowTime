@@ -1,7 +1,7 @@
 # Internal ALB in the private subnets: only the frontend (and VPN/bastion) can reach the backend.
 module "alb" {
   source  = "terraform-aws-modules/alb/aws"
-  version = "~> 9.13"
+  version = "~> 10.5"
 
   name                       = "${var.project_name}-${var.environment}-app-alb"
   internal                   = true
