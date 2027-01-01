@@ -6,6 +6,7 @@ import { createTmdbClient } from '../src/services/tmdb.js';
 
 export function fakeRepo() {
   const accounts = [];
+  const refreshTokens = [];
   const profiles = [];
   const watchlist = [];
   const ratings = [];
@@ -22,6 +23,22 @@ export function fakeRepo() {
     async findAccountByEmail(email) {
       return accounts.find((a) => a.email === email) ?? null;
     },
+    async createRefreshToken({ accountId, familyId, tokenHash, expiresAt }) {
+      refreshTokens.push({ id: seq++, account_id: accountId, family_id: familyId, token_hash: tokenHash, expires_at: expiresAt, used_at: null, revoked_at: null });
+    },
+    async findRefreshToken(tokenHash) {
+      const t = refreshTokens.find((r) => r.token_hash === tokenHash);
+      return t ? { ...t, email: accounts.find((a) => a.id === t.account_id)?.email } : null;
+    },
+    async markRefreshTokenUsed(id) {
+      const t = refreshTokens.find((r) => r.id === id && !r.used_at && !r.revoked_at);
+      if (t) t.used_at = new Date();
+      return Boolean(t);
+    },
+    async revokeRefreshFamily(familyId) {
+      for (const t of refreshTokens) if (t.family_id === familyId && !t.revoked_at) t.revoked_at = new Date();
+    },
+    _refreshTokens: refreshTokens,
     async listProfiles(accountId) {
       return profiles.filter((p) => p.account_id === accountId);
     },
@@ -79,16 +96,19 @@ export function fakeFetch(routes) {
   return { impl, calls };
 }
 
-export function buildApp({ tmdbRoutes = {} } = {}) {
+export function buildApp({ tmdbRoutes = {}, config: overrides = {}, logger: customLogger } = {}) {
   const config = {
     env: 'test',
     jwtSecret: 'test-secret',
     jwtExpiresIn: '1h',
+    refreshTokenDays: 14,
+    cookieSecure: false,
     corsOrigins: ['http://localhost'],
     maxProfilesPerAccount: 3,
     tmdb: { apiKey: 'k', baseUrl: 'https://tmdb.test/3', cacheTtlSeconds: 60 },
+    ...overrides,
   };
-  const logger = pino({ level: 'silent' });
+  const logger = customLogger ?? pino({ level: 'silent' });
   const metrics = createMetrics();
   const cache = createMemoryCache();
   const repo = fakeRepo();

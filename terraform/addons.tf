@@ -75,3 +75,22 @@ resource "helm_release" "kyverno" {
 
   depends_on = [module.eks]
 }
+
+# Issues and renews the TLS certificate for the app's ingress (see ingress.tls in helm/showtime/values.yaml).
+resource "helm_release" "cert_manager" {
+  name             = "cert-manager"
+  repository       = "https://charts.jetstack.io"
+  chart            = "cert-manager"
+  version          = "v1.19.6"
+  namespace        = "cert-manager"
+  create_namespace = true
+
+  values = [yamlencode({
+    crds = { enabled = true }
+    prometheus = {
+      servicemonitor = { enabled = true, labels = { release = "kube-prometheus-stack" } }
+    }
+  })]
+
+  depends_on = [helm_release.kube_prometheus_stack]
+}

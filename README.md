@@ -97,6 +97,28 @@
 </tr>
 </table>
 
+<a id="sessions"></a>
+
+### 🍪 Sessions that scripts can't steal
+
+```mermaid
+sequenceDiagram
+  participant B as Browser (React)
+  participant A as API
+  B->>A: POST /api/auth/login
+  A-->>B: access token (15 min, kept in memory) + httpOnly refresh cookie
+  B->>A: GET /api/profiles · Authorization: Bearer …
+  A-->>B: 401 (access token expired)
+  B->>A: POST /api/auth/refresh (cookie sent automatically)
+  A-->>B: new access token + new cookie (old one is now used)
+  B->>A: retry GET /api/profiles ✅
+```
+
+- 🧠 The **access token lives only in memory** (never `localStorage`) and expires in **15 minutes**
+- 🍪 The **refresh token is an httpOnly, SameSite=Strict cookie**, sent only to `/api/auth`; `Secure` is on whenever the site is HTTPS
+- 🔄 **Rotated on every use**; replaying an old one **revokes the whole login** (theft detection), with a 30 s grace for two tabs refreshing at once
+- 🗄️ Only a **SHA-256 hash** is stored in Postgres; **sign-out revokes** the session server-side; tokens are **redacted from logs**
+
 <sub>Along the way the new linters caught a real bug (`ansible/run.yml` used an invalid `capabilities_drop` option, now `cap_drop`) and pushed some cheap hardening: encrypted root volumes, IMDSv2 on bake servers, descriptions on every security-group rule.</sub>
 
 ---
@@ -367,7 +389,9 @@ make scan      # same Gitleaks + Trivy scans as CI
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/auth/register`, `/api/auth/login` | Account + JWT (rate-limited) |
+| POST | `/api/auth/register`, `/api/auth/login` | Account + 15-min access token in the body + httpOnly refresh cookie (rate-limited) |
+| POST | `/api/auth/refresh` | New access token from the refresh cookie; rotates the cookie |
+| POST | `/api/auth/logout` | Revokes the refresh token and clears the cookie |
 | GET/POST/DELETE | `/api/profiles[/:id]` | Manage profiles (max 5, kids flag) |
 | GET | `/api/catalog/:type/trending` · `/category/:c` · `/genre/:id` · `/:id` · `/:id/similar` · `/search?q=` | TMDB proxy; send `X-Profile-Id` for kids filtering |
 | GET | `/api/public/posters` | Posters for the login page wall (no login needed) |
@@ -446,7 +470,7 @@ flowchart LR
   t[🏗️ terraform apply<br/>VPC · EKS · add-ons] --> s[🔑 secrets + Kyverno policies] --> g[🔄 ArgoCD app] --> j[🔧 Jenkins on main] --> live([🚀 zero-downtime rollouts])
 ```
 
-**Step 1 · Infrastructure** (~20 min: VPC, EKS, ingress-nginx, Prometheus/Grafana, ArgoCD, Kyverno)
+**Step 1 · Infrastructure** (~20 min: VPC, EKS, ingress-nginx, cert-manager, Prometheus/Grafana, ArgoCD, Kyverno)
 
 ```bash
 cd terraform
@@ -471,7 +495,7 @@ kubectl apply -f policies/kyverno/      # paste your cosign.pub into the signatu
 > [!CAUTION]
 > Change `postgresql.password` in `values.yaml` (and in `DATABASE_URL`) before any real use. For production, manage secrets with External Secrets + AWS Secrets Manager.
 
-**Step 3 · GitOps.** Replace `YOUR_GITHUB_USER`, `YOUR_DOCKERHUB_USER` and the hostname in `argocd/*.yaml`, `helm/showtime/values.yaml`, `Jenkinsfile` and the Kyverno policy, then:
+**Step 3 · GitOps.** Replace `YOUR_GITHUB_USER` and `YOUR_DOCKERHUB_USER` in `argocd/*.yaml`, `helm/showtime/values.yaml`, `Jenkinsfile` and the Kyverno policy, then:
 
 ```bash
 kubectl apply -f argocd/project.yaml -f argocd/application.yaml
@@ -479,6 +503,26 @@ kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.pas
 ```
 
 From then on, every green Jenkins build on `main` commits the new image tag and ArgoCD rolls it out with zero downtime.
+
+<a id="https"></a>
+**Step 3½ · 🔒 Open it over HTTPS.** HTTPS is on by default. cert-manager issues the certificate, and ingress-nginx redirects HTTP to HTTPS. The hostname is the placeholder `showtime.tv` until you own a domain, so point it at the load balancer on your own machine:
+
+```bash
+LB=$(kubectl -n ingress-nginx get svc ingress-nginx-controller -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+echo "$(dig +short "$LB" | head -1) showtime.tv" | sudo tee -a /etc/hosts   # remove this line when you're done
+kubectl -n showtime get certificate                                         # READY=True in a few seconds
+open https://showtime.tv                                                    # self-signed: click through the warning once
+```
+
+| `ingress.tls.issuer` | Certificate | Needs |
+|---|---|---|
+| `selfsigned` *(default)* | Works now; the browser warns | Nothing |
+| `letsencrypt-staging` | Real ACME run against Let's Encrypt's test CA; the browser still warns | A domain you own whose DNS points at the load balancer, plus `ingress.tls.acmeEmail` |
+| `letsencrypt` | Trusted, renewed automatically | Same as staging. Try staging first, because production has strict rate limits |
+| `""` | Your own certificate in the `showtime-tls` Secret | Nothing from cert-manager |
+
+> [!NOTE]
+> **When you buy a domain:** set `ingress.host` in `argocd/application.yaml`, add a DNS record (a CNAME to `$LB`), set `ingress.tls.issuer: letsencrypt-staging` and `ingress.tls.acmeEmail`, then switch to `letsencrypt` once the staging certificate is READY. The Let's Encrypt check pod already passes the namespace's Kyverno policies and NetworkPolicies, so no other change is needed. Both CORS and the session cookie's `Secure` flag follow `ingress.tls.enabled` automatically.
 
 <details>
 <summary><b>Step 4 · 🔧 Jenkins setup</b></summary>
@@ -557,10 +601,11 @@ It stays **off** until you set the variable below. **Use it or Jenkins, not both
 | 🎞️ **TMDB proxy** | Only known media types, categories and numeric ids, login required, so it's **not an open proxy** and your quota is safe |
 | 👤 **Authorisation** | Every profile route checks ownership; a foreign `X-Profile-Id` gets **403** |
 | 🔑 **Login** | bcrypt (cost 12) · constant-time response for unknown emails · rate-limited login/signup · JWT pinned to HS256 · API won't start in prod without `JWT_SECRET` |
+| 🍪 **Sessions** | 15-min access token in memory only · refresh token in an **httpOnly, SameSite=Strict** cookie scoped to `/api/auth` (`Secure` on HTTPS) · rotated on every use with **reuse detection** · stored as a SHA-256 hash · revoked on sign-out · redacted from logs |
 | 🧭 **Client IPs** | `TRUST_PROXY` sets proxy hops (1 on Kubernetes, 2 on EC2), so rate limits apply per user, not per proxy |
 | 🧾 **Input** | Every body validated with **zod**; image paths regex-checked (blocks path traversal) |
 | 📜 **Logs** | `Authorization` header stripped |
-| ☸️ **Kubernetes** | Restricted Pod Security · no service-account tokens · default-deny NetworkPolicies · `/metrics` only from monitoring · **Kyverno** blocks `:latest`, root and unsigned images |
+| ☸️ **Kubernetes** | **HTTPS by default** (cert-manager, [switch to Let's Encrypt](#https) when you own a domain) · Restricted Pod Security · no service-account tokens · default-deny NetworkPolicies · `/metrics` only from monitoring · **Kyverno** blocks `:latest`, root and unsigned images |
 | ☁️ **AWS EKS** | KMS-encrypted secrets · control-plane audit logs · IMDSv2 hop limit 1 · encrypted volumes · VPC flow logs · private subnets |
 | 🖥️ **AWS EC2** | Private subnets · next-hop-only security groups · generated passwords in SSM · **no SSH passwords** (key-based bake, AMIs reject password and root logins, access via `aws ssm start-session`) · bastion and VPN reachable only from `admin_cidrs` (never `0.0.0.0/0`) · encrypted root volumes · verified TLS to RDS · IMDSv2 · hardened systemd unit |
 | 🔁 **Repo & CI** | Gitleaks over full history (plus a custom rule for passwords in Terraform) · tflint · checkov · ansible-lint · actionlint · actions pinned to commit hashes · Dependabot · releases use AWS OIDC, no stored keys |
@@ -580,7 +625,7 @@ ShowTime was inspired by the popular "Netflix clone DevSecOps" tutorial, then **
 |---|---|---|
 | **Architecture** | Frontend only; browser calls TMDB directly | React + Node.js API + PostgreSQL + Redis |
 | **API key safety** | Key baked into the JS bundle; real key committed in `.env` | Key only on the server, behind an allow-list. No secrets in Git or images |
-| **Users** | None | Sign up/in (bcrypt + JWT), up to 5 **profiles** |
+| **Users** | None | Sign up/in (bcrypt + short-lived JWT + rotating **httpOnly refresh cookie**), up to 5 **profiles** |
 | **Kids mode** | None | **Kids profiles**, filtered on the server |
 | **Personal features** | None | **My List**, **Continue watching**, **Like/Dislike**, **"Picked for you"** |
 | **Playback** | Hard-coded demo video | Real trailer with saved progress and resume |
@@ -614,10 +659,12 @@ ShowTime was inspired by the popular "Netflix clone DevSecOps" tutorial, then **
 
 | Area | Status | Details |
 |---|:-:|---|
-| API tests | ✅ | 14/14 pass, ESLint clean |
-| Frontend | ✅ | Typecheck, production build and Vitest unit tests pass (shared helpers only; no component tests) |
+| API tests | ✅ | 23/23 pass (incl. cookie flags, rotation, replay detection, two-tab race, logout, log redaction), ESLint clean |
+| Refresh-token SQL | ✅ | Both migrations and every new query run against a real Postgres engine (PGlite): atomic rotation, family revoke, cascade delete |
+| Frontend | ✅ | Typecheck, production build and 10 Vitest tests pass (helpers + session client: single refresh, retry, sign-out). No component tests |
 | Docker Compose | ✅ | End-to-end smoke test: registration, profiles, My List, progress, readiness, metrics, CSP, non-root. TMDB screens not checked (no real key) |
-| Helm | ✅ | Lints; all 22 rendered resources pass strict `kubeconform` against Kubernetes 1.32 |
+| Helm | ✅ | Lints; all 22 rendered resources (incl. the cert-manager Issuer) pass strict `kubeconform` against Kubernetes 1.32; every `ingress.tls.issuer` mode renders, and a bad value or a missing ACME email fails with a clear message |
+| HTTPS on EKS | 🟡 | cert-manager's Let's Encrypt check pod was read in its source (v1.19.6): it meets the Kyverno hardening rules and falls outside the default-deny policy. No certificate issued on a real cluster yet |
 | Terraform | ✅ | `fmt`, `validate` and tflint pass for `terraform/` and all 12 `infra-dev/` layers; checkov passes with the skips in `.checkov.yaml` |
 | Ansible | ✅ | ansible-lint `production` profile passes on both folders; AMI templates render; SSM settings loader tested with a fake AWS CLI; `ansible/run.yml` stops cleanly without Docker |
 | Workflow files | ✅ | actionlint + shellcheck pass on `pr-checks.yml` and `release.yml` |
@@ -643,7 +690,8 @@ ShowTime was inspired by the popular "Netflix clone DevSecOps" tutorial, then **
 ## 🗺️ Next ideas
 
 - [ ] 🔢 Profile PIN lock (stops kids switching to an adult profile)
-- [ ] 🍪 Refresh tokens in httpOnly cookies
+- [x] 🍪 Refresh tokens in httpOnly cookies ([how it works](#sessions))
+- [x] 🔒 HTTPS on EKS with cert-manager ([how to open it](#https))
 - [ ] 🔐 External Secrets Operator
 - [ ] 🐤 Argo Rollouts canaries gated on Prometheus error rate
 - [ ] 🔭 OpenTelemetry tracing (Tempo) + Loki logs

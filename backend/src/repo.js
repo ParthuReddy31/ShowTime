@@ -21,6 +21,40 @@ export function createRepo(pool) {
       return rows[0] ?? null;
     },
 
+    // --- Refresh tokens (see migrations/002_refresh_tokens.sql) ---
+
+    async createRefreshToken({ accountId, familyId, tokenHash, expiresAt }) {
+      // Housekeeping: drop this account's expired tokens whenever it gets a new one.
+      await q('DELETE FROM refresh_tokens WHERE account_id = $1 AND expires_at < now()', [accountId]);
+      await q(
+        `INSERT INTO refresh_tokens (account_id, family_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)`,
+        [accountId, familyId, tokenHash, expiresAt],
+      );
+    },
+
+    async findRefreshToken(tokenHash) {
+      const { rows } = await q(
+        `SELECT t.id, t.account_id, t.family_id, t.expires_at, t.used_at, t.revoked_at, a.email
+         FROM refresh_tokens t JOIN accounts a ON a.id = t.account_id
+         WHERE t.token_hash = $1`,
+        [tokenHash],
+      );
+      return rows[0] ?? null;
+    },
+
+    // Atomic, so two requests racing with the same token can't both rotate it. True if this call won.
+    async markRefreshTokenUsed(id) {
+      const { rowCount } = await q(
+        'UPDATE refresh_tokens SET used_at = now() WHERE id = $1 AND used_at IS NULL AND revoked_at IS NULL',
+        [id],
+      );
+      return rowCount > 0;
+    },
+
+    async revokeRefreshFamily(familyId) {
+      await q('UPDATE refresh_tokens SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL', [familyId]);
+    },
+
     async listProfiles(accountId) {
       const { rows } = await q(
         'SELECT id, name, avatar, is_kids, language FROM profiles WHERE account_id = $1 ORDER BY id',

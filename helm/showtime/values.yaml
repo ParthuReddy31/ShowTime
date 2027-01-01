@@ -48,12 +48,19 @@ secrets:
 ingress:
   enabled: true
   className: nginx
-  host: showtime.example.com
+  # Placeholder until a real domain is bought. Until then, point it at the load balancer in /etc/hosts.
+  host: showtime.tv
   annotations: {}
-    # cert-manager.io/cluster-issuer: letsencrypt-prod
   tls:
-    enabled: false
+    enabled: true
     secretName: showtime-tls
+    # Who signs the certificate (cert-manager, installed by terraform/addons.tf):
+    #   selfsigned          works with no real domain; browsers show a warning you click through
+    #   letsencrypt-staging a real ACME run against Let's Encrypt's test CA; needs host's DNS pointing at the load balancer
+    #   letsencrypt         a trusted certificate; same DNS requirement
+    #   ""                  no cert-manager; put your own certificate in the secretName Secret
+    issuer: selfsigned
+    acmeEmail: ""   # required for the letsencrypt issuers (expiry notices)
 
 podDisruptionBudget:
   enabled: true

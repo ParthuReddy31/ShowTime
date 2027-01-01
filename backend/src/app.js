@@ -22,7 +22,8 @@ export function createApp(deps) {
     pinoHttp({
       logger,
       autoLogging: { ignore: (req) => ['/healthz', '/readyz', '/metrics'].includes(req.url) },
-      redact: ['req.headers.authorization', 'req.headers.cookie'],
+      // Tokens never reach the logs: the access token header, the refresh cookie, and the cookie we set.
+      redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
     }),
   );
 

@@ -1,0 +1,32 @@
+{{- $tls := .Values.ingress.tls }}
+{{- if and .Values.ingress.enabled $tls.enabled $tls.issuer }}
+{{- $fn := include "sv.fullname" . }}
+# cert-manager reads the ingress annotation, asks this Issuer for a certificate for ingress.host,
+# stores it in ingress.tls.secretName and renews it before it expires.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $fn }}-{{ $tls.issuer }}
+  labels: {{- include "sv.labels" . | nindent 4 }}
+spec:
+{{- if eq $tls.issuer "selfsigned" }}
+  selfSigned: {}
+{{- else if has $tls.issuer (list "letsencrypt" "letsencrypt-staging") }}
+  {{- if not $tls.acmeEmail }}
+  {{- fail "ingress.tls.acmeEmail is required when ingress.tls.issuer is a letsencrypt issuer" }}
+  {{- end }}
+  acme:
+    server: {{ ternary "https://acme-staging-v02.api.letsencrypt.org/directory" "https://acme-v02.api.letsencrypt.org/directory" (eq $tls.issuer "letsencrypt-staging") }}
+    email: {{ $tls.acmeEmail | quote }}
+    privateKeySecretRef:
+      name: {{ $fn }}-{{ $tls.issuer }}-account
+    solvers:
+      # The short-lived solver pod is already hardened, pinned and outside the default-deny selector,
+      # so the Kyverno policies and NetworkPolicies in this namespace let it through unchanged.
+      - http01:
+          ingress:
+            ingressClassName: {{ .Values.ingress.className }}
+{{- else }}
+{{- fail (printf "ingress.tls.issuer %q is not one of: selfsigned, letsencrypt-staging, letsencrypt, \"\"" $tls.issuer) }}
+{{- end }}
+{{- end }}

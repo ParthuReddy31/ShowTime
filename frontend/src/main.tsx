@@ -25,15 +25,18 @@ const queryClient = new QueryClient({
   },
 });
 
+const Loading = () => <Box sx={{ height: '100vh', display: 'grid', placeItems: 'center' }}><CircularProgress /></Box>;
+
 function RequireSession({ children }: { children: ReactNode }) {
-  const { token } = useAuth();
+  const { token, booting } = useAuth();
   const location = useLocation();
+  if (booting) return <Loading />;
   return token ? <>{children}</> : <Navigate to="/login" replace state={{ from: location }} />;
 }
 
 function RequireProfile() {
   const { profile, restoring } = useAuth();
-  if (restoring) return <Box sx={{ height: '100vh', display: 'grid', placeItems: 'center' }}><CircularProgress /></Box>;
+  if (restoring) return <Loading />;
   if (!profile) return <Navigate to="/profiles" replace />;
   return (
     <>
@@ -45,7 +48,9 @@ function RequireProfile() {
 }
 
 function PublicOnly({ children }: { children: ReactNode }) {
-  return useAuth().token ? <Navigate to="/profiles" replace /> : <>{children}</>;
+  const { token, booting } = useAuth();
+  if (booting) return <Loading />;
+  return token ? <Navigate to="/profiles" replace /> : <>{children}</>;
 }
 
 function App() {

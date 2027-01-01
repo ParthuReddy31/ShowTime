@@ -18,7 +18,7 @@ spec:
         secrets:
           existingSecret: showtime-secrets   # create with: make k8s-secret
         ingress:
-          host: showtime.example.com
+          host: showtime.tv
   destination:
     server: https://kubernetes.default.svc
     namespace: showtime
